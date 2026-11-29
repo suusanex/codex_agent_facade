@@ -88,6 +88,53 @@ public sealed record AgentSessionRecovery(
     string? BindingSource = null,
     string? Reason = null);
 
+/// <summary>
+/// observedOutput の範囲。result とは別で、成功確定を意味しない。
+/// </summary>
+public static class AgentObservedOutputScope
+{
+    /// <summary>実行中。最後の tool 呼び出し以降の応答本文。</summary>
+    public const string LatestMessage = "latest_message";
+
+    /// <summary>failed / cancelled。その実行で観測した応答本文全体。</summary>
+    public const string All = "all";
+}
+
+/// <summary>
+/// Driver が実行中に観測した応答本文。切り詰めない。
+/// </summary>
+public sealed record AgentObservedOutput(string Text, string Scope);
+
+public static class AgentJobAttentionKind
+{
+    /// <summary>
+    /// 前景ターンは終わったが、背景作業の待機で CLI が終了していない。
+    /// 利用者操作が必要かどうかは Facade では判定しない。
+    /// </summary>
+    public const string TurnEndedBackgroundPending = "turn_ended_background_pending";
+}
+
+/// <summary>
+/// running のまま親へ知らせる構造的な注意状態。status は変えない。
+/// </summary>
+public sealed record AgentJobAttention(string Kind, string? PendingDescription = null);
+
+/// <summary>
+/// Driver が job へ実行中の観測結果を渡す経路。CLI 固有の生 JSON は渡さない。
+/// </summary>
+internal interface IAgentRunObserver
+{
+    /// <summary>
+    /// 応答本文の読取元を登録する。引数 true は全体、false は最後の tool 呼び出し以降を返す。
+    /// </summary>
+    void AttachObservedOutputSource(Func<bool, string?> readText);
+
+    /// <summary>
+    /// attention の発生・更新・解消を通知する。null は解消。
+    /// </summary>
+    void OnAttentionChanged(AgentJobAttention? attention);
+}
+
 public sealed record AgentJobSnapshot(
     string JobId,
     string RequestId,
@@ -101,7 +148,9 @@ public sealed record AgentJobSnapshot(
     string? RemotePhase = null,
     IReadOnlyList<AgentJobArtifact>? Artifacts = null,
     JulesJobState? Jules = null,
-    AgentSessionRecovery? Recovery = null);
+    AgentSessionRecovery? Recovery = null,
+    AgentObservedOutput? ObservedOutput = null,
+    AgentJobAttention? Attention = null);
 
 /// <summary>
 /// MCP 公開用の job snapshot。内部の CLI raw output と Jules の相関 cursor は含めない。
@@ -118,7 +167,9 @@ public sealed record AgentJobPublicSnapshot(
     string? InputPrompt = null,
     string? RemotePhase = null,
     IReadOnlyList<AgentJobArtifact>? Artifacts = null,
-    AgentSessionRecovery? Recovery = null);
+    AgentSessionRecovery? Recovery = null,
+    AgentObservedOutput? ObservedOutput = null,
+    AgentJobAttention? Attention = null);
 
 /// <summary>
 /// MCP 公開用の terminal result。Driver が抽出した outputText と run log 識別情報だけを返す。
@@ -181,7 +232,9 @@ internal static class AgentJobPublicProjection
             publishRemote ? snapshot.InputPrompt ?? result?.InputPrompt : null,
             publishRemote ? snapshot.RemotePhase ?? result?.RemotePhase : null,
             publishRemote ? snapshot.Artifacts ?? result?.Artifacts : null,
-            ProjectRecovery(snapshot.Status, publishRemote, snapshot.Recovery));
+            ProjectRecovery(snapshot.Status, publishRemote, snapshot.Recovery),
+            snapshot.Status == AgentJobStatus.Completed ? null : snapshot.ObservedOutput,
+            snapshot.Status == AgentJobStatus.Running ? snapshot.Attention : null);
     }
 
     internal static AgentSessionRecovery? ProjectRecovery(
@@ -225,11 +278,17 @@ internal static class AgentJobPublicProjection
 /// <summary>
 /// 1 件の agent job。MCP request の lifetime とは独立した CTS を持つ。
 /// </summary>
-public sealed class AgentJob
+public sealed class AgentJob : IAgentRunObserver
 {
     private readonly object _gate = new();
     private readonly CancellationTokenSource _cancellation = new();
     private readonly TaskCompletionSource _terminal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private TaskCompletionSource _attentionRaised = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private Func<bool, string?>? _observedOutputSource;
+    private AgentObservedOutput? _observedOutput;
+    private AgentJobAttention? _attention;
+    private int _attentionRevision;
+    private int _notifiedAttentionRevision;
     private string _status = AgentJobStatus.Running;
     private bool _terminalPersisted;
     private AgentRunResult? _result;
@@ -488,6 +547,75 @@ public sealed class AgentJob
         }
     }
 
+    void IAgentRunObserver.AttachObservedOutputSource(Func<bool, string?> readText)
+    {
+        ArgumentNullException.ThrowIfNull(readText);
+        lock (_gate)
+        {
+            if (!IsTerminalStatus(_status))
+            {
+                _observedOutputSource = readText;
+            }
+        }
+    }
+
+    void IAgentRunObserver.OnAttentionChanged(AgentJobAttention? attention)
+    {
+        TaskCompletionSource? raised = null;
+        lock (_gate)
+        {
+            if (IsTerminalStatus(_status))
+            {
+                return;
+            }
+
+            if (attention is not null && _attention is null)
+            {
+                // 解消後の再発は新しい通知として数える。
+                _attentionRevision++;
+                raised = _attentionRaised;
+                _attentionRaised = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+
+            _attention = attention;
+        }
+
+        raised?.TrySetResult();
+    }
+
+    /// <summary>
+    /// 次の attention 発生で完了する task。<see cref="TryTakeUnnotifiedAttention"/> より先に取得する。
+    /// </summary>
+    internal Task AttentionRaised
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _attentionRaised.Task;
+            }
+        }
+    }
+
+    /// <summary>
+    /// wait へ未通知の attention があれば通知済みにして true を返す。get からは呼ばない。
+    /// </summary>
+    internal bool TryTakeUnnotifiedAttention()
+    {
+        lock (_gate)
+        {
+            if (IsTerminalStatus(_status)
+                || _attention is null
+                || _attentionRevision <= _notifiedAttentionRevision)
+            {
+                return false;
+            }
+
+            _notifiedAttentionRevision = _attentionRevision;
+            return true;
+        }
+    }
+
     /// <summary>
     /// terminal 遷移で完了する。waiter の CT とは独立しており、job 自体は cancel しない。
     /// </summary>
@@ -698,6 +826,9 @@ public sealed class AgentJob
             SessionBindingInfo? boundSession = null;
             AgentSessionRecovery? recovery = null;
             var recoveryFinalized = _recoveryFinalized;
+            var observedOutput = status is AgentJobStatus.Failed or AgentJobStatus.Cancelled
+                ? ReadObservedOutputUnlocked(all: true) ?? _observedOutput
+                : null;
             if (publishRemote || status == AgentJobStatus.Completed)
             {
                 recovery = null;
@@ -737,11 +868,13 @@ public sealed class AgentJob
                 var previousBound = _boundSession;
                 var previousRecovery = _recovery;
                 var previousFinalized = _recoveryFinalized;
+                var previousObserved = _observedOutput;
                 try
                 {
                     _boundSession ??= boundSession;
                     _recovery = recovery;
                     _recoveryFinalized = recoveryFinalized;
+                    _observedOutput = observedOutput;
                     beforePublish.Invoke(CreateSnapshotUnlocked(
                         status,
                         result,
@@ -761,6 +894,7 @@ public sealed class AgentJob
                     _boundSession = previousBound;
                     _recovery = previousRecovery;
                     _recoveryFinalized = previousFinalized;
+                    _observedOutput = previousObserved;
                     throw;
                 }
             }
@@ -778,6 +912,9 @@ public sealed class AgentJob
             _boundSession ??= boundSession;
             _recovery = recovery;
             _recoveryFinalized = recoveryFinalized;
+            _observedOutput = observedOutput;
+            _observedOutputSource = null;
+            _attention = null;
         }
 
         _terminal.TrySetResult();
@@ -810,7 +947,17 @@ public sealed class AgentJob
             remotePhase,
             artifacts,
             jules,
-            recovery);
+            recovery,
+            status == AgentJobStatus.Running ? ReadObservedOutputUnlocked(all: false) : _observedOutput,
+            status == AgentJobStatus.Running ? _attention : null);
+    }
+
+    private AgentObservedOutput? ReadObservedOutputUnlocked(bool all)
+    {
+        var text = _observedOutputSource?.Invoke(all);
+        return string.IsNullOrEmpty(text)
+            ? null
+            : new AgentObservedOutput(text, all ? AgentObservedOutputScope.All : AgentObservedOutputScope.LatestMessage);
     }
 
     private static bool IsTerminalStatus(string status)

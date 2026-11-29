@@ -27,6 +27,7 @@
 #:include AgentJob.cs
 #:include AgentJobService.cs
 #:include RunLogViewerLauncher.cs
+#:include FacadeUserConfig.cs
 #:include McpHttpHost.cs
 
 using Microsoft.Extensions.Logging;

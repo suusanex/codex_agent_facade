@@ -1267,6 +1267,206 @@ public class GrokInternalCompletionTests
         Assert.Equal("step1 step2", result.OutputText);
     }
 
+    [Fact]
+    public async Task AttentionWakesWaitOnceAndFailureKeepsObservedOutput()
+    {
+        using var harness = new GrokRescueHarness();
+        var store = Directory.CreateTempSubdirectory("caf-grok-attention-").FullName;
+        var service = new AgentJobService(harness.CreateFacade(), store, harness.Time);
+        var tools = new AgentTools(service, NullLoggerFactory.Instance);
+        var request = Request();
+        var started = service.Start("req-attention", request);
+        await harness.StartedAsync();
+        harness.Runner.EmitStdout("""{"type":"text","data":"plan "}""");
+        harness.Runner.EmitStdout("""{"type":"tool_call","toolCallId":"call_bg","toolName":"bash","status":"in_progress"}""");
+        EmitBackgroundTask(harness.Runner, "call_bg", "bg1");
+        harness.Runner.EmitStdout("""{"type":"text","data":"open the device page"}""");
+        harness.Append(MeasuredLog());
+
+        var running = service.Get(started.JobId);
+        Assert.Equal(AgentJobStatus.Running, running.Status);
+        Assert.Null(running.Attention);
+        Assert.Equal(new AgentObservedOutput("open the device page", AgentObservedOutputScope.LatestMessage), running.ObservedOutput);
+
+        harness.Time.Advance(GrokBuildDriver.IdleBeforeAttentionCheck);
+        using (var waited = JsonDocument.Parse(await tools.WaitAgentJob(started.JobId, timeout_seconds: 30)))
+        {
+            var root = waited.RootElement;
+            Assert.Equal(AgentJobStatus.Running, root.GetProperty("status").GetString());
+            Assert.Equal(AgentJobAttentionKind.TurnEndedBackgroundPending, root.GetProperty("attention").GetProperty("kind").GetString());
+            Assert.Contains("bg1", root.GetProperty("attention").GetProperty("pendingDescription").GetString(), StringComparison.Ordinal);
+            Assert.Equal("open the device page", root.GetProperty("observedOutput").GetProperty("text").GetString());
+            Assert.Equal(AgentObservedOutputScope.LatestMessage, root.GetProperty("observedOutput").GetProperty("scope").GetString());
+        }
+
+        // get は通知状態を変えず、通知済み attention では wait を早期復帰させない。
+        Assert.NotNull(service.Get(started.JobId).Attention);
+        var secondWait = service.WaitAsync(started.JobId, timeoutSeconds: 30);
+        await Task.Delay(100);
+        Assert.False(secondWait.IsCompleted);
+
+        harness.Runner.CompleteNaturally(new ProcessRunResult(
+            1,
+            string.Empty,
+            "the wait for background work ran out after 600s",
+            new ProcessTerminationInfo(ProcessTerminationStatus.Exited, false)));
+        var failed = await secondWait.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(AgentJobStatus.Failed, failed.Status);
+        Assert.Equal("non_zero_exit", failed.Failure!.Kind);
+        Assert.Null(failed.Attention);
+        Assert.Equal(new AgentObservedOutput("plan open the device page", AgentObservedOutputScope.All), failed.ObservedOutput);
+
+        using (var got = JsonDocument.Parse(tools.GetAgentJob(started.JobId)))
+        {
+            Assert.False(got.RootElement.TryGetProperty("attention", out _));
+            Assert.False(got.RootElement.TryGetProperty("result", out _));
+            Assert.Equal(AgentObservedOutputScope.All, got.RootElement.GetProperty("observedOutput").GetProperty("scope").GetString());
+        }
+
+        var reloaded = new AgentJobService(harness.CreateFacade(), store, harness.Time).Start("req-attention", request);
+        Assert.Equal(AgentJobStatus.Failed, reloaded.Status);
+        Assert.Equal(failed.ObservedOutput, reloaded.ObservedOutput);
+    }
+
+    [Fact]
+    public async Task AttentionWaitsForPromptDoneAndClearsOnProgress()
+    {
+        using var harness = new GrokRescueHarness();
+        var observer = new RecordingRunObserver();
+        var run = harness.StartObserved(Request(), observer);
+        await harness.StartedAsync();
+        harness.Runner.EmitStdout("""{"type":"tool_call","toolCallId":"call_bg","toolName":"bash","status":"in_progress"}""");
+        EmitBackgroundTask(harness.Runner, "call_bg", "bg1");
+        harness.Runner.EmitStdout("""{"type":"text","data":"waiting"}""");
+        harness.Append(MeasuredLog(includeDone: false));
+
+        harness.Time.Advance(GrokBuildDriver.IdleBeforeAttentionCheck);
+        await WaitForAsync(() => harness.Log.Reads >= 1);
+        await Task.Delay(50);
+        Assert.Empty(observer.Changes);
+
+        harness.Append(DoneLine() + "\n");
+        harness.Time.Advance(GrokBuildDriver.LogRecheckInterval);
+        await WaitForAsync(() => observer.Changes.Count == 1);
+        Assert.Equal(AgentJobAttentionKind.TurnEndedBackgroundPending, observer.Changes[0]!.Kind);
+
+        harness.Runner.EmitStdout("""{"type":"text","data":" more"}""");
+        Assert.Equal(2, observer.Changes.Count);
+        Assert.Null(observer.Changes[1]);
+        Assert.Equal("waiting more", observer.Source!(false));
+        Assert.False(run.IsCompleted);
+    }
+
+    [Fact]
+    public async Task CancelKeepsObservedOutput()
+    {
+        using var harness = new GrokRescueHarness();
+        var service = new AgentJobService(
+            harness.CreateFacade(),
+            Directory.CreateTempSubdirectory("caf-grok-cancel-observed-").FullName,
+            harness.Time);
+        var started = service.Start("req-cancel-observed", Request());
+        await harness.StartedAsync();
+        harness.Runner.EmitStdout("""{"type":"text","data":"first"}""");
+        harness.Runner.EmitStdout("""{"type":"tool_call","toolCallId":"call_r","toolName":"read_file","status":"in_progress"}""");
+        harness.Runner.EmitStdout("""{"type":"text","data":" second"}""");
+
+        var cancelled = service.Cancel(started.JobId);
+        Assert.Equal(AgentJobStatus.Cancelled, cancelled.Status);
+        Assert.Equal(new AgentObservedOutput("first second", AgentObservedOutputScope.All), cancelled.ObservedOutput);
+    }
+
+    [Fact]
+    public async Task CompletedJobDoesNotPublishObservedOutput()
+    {
+        using var harness = new GrokRescueHarness();
+        var service = new AgentJobService(
+            harness.CreateFacade(),
+            Directory.CreateTempSubdirectory("caf-grok-completed-observed-").FullName,
+            harness.Time);
+        var tools = new AgentTools(service, NullLoggerFactory.Instance);
+        var started = service.Start("req-completed-observed", Request());
+        await harness.StartedAsync();
+        harness.EmitReport();
+        harness.Append(MeasuredLog());
+        harness.Time.Advance(GrokBuildDriver.IdleBeforeLogCheck);
+        using var waited = JsonDocument.Parse(await tools.WaitAgentJob(started.JobId, timeout_seconds: 30));
+        Assert.Equal(AgentJobStatus.Completed, waited.RootElement.GetProperty("status").GetString());
+        Assert.Equal("report", waited.RootElement.GetProperty("result").GetProperty("outputText").GetString());
+        Assert.False(waited.RootElement.TryGetProperty("observedOutput", out _));
+    }
+
+    [Fact]
+    public async Task ConfiguredBackgroundWaitTimeoutIsPassedToGrok()
+    {
+        using var harness = new GrokRescueHarness(settings: new StubGrokBuildSettingsSource(() => new GrokBuildSettings(900)));
+        var run = harness.Start(Request());
+        await harness.StartedAsync();
+        var arguments = harness.Runner.LastRequest!.Arguments;
+        var index = arguments.ToList().IndexOf("--background-wait-timeout");
+        Assert.True(index >= 0);
+        Assert.Equal("900", arguments[index + 1]);
+        harness.Runner.CompleteNaturally(new ProcessRunResult(0, string.Empty, string.Empty));
+        await Assert.ThrowsAnyAsync<Exception>(() => harness.AwaitRunAsync(run));
+
+        Assert.DoesNotContain("--background-wait-timeout", GrokBuildDriver.BuildArguments(Request()));
+    }
+
+    [Fact]
+    public async Task InvalidSettingsFailBeforeLaunchingGrok()
+    {
+        using var harness = new GrokRescueHarness(settings: new StubGrokBuildSettingsSource(
+            () => throw new InvalidDataException("grokBuild.backgroundWaitTimeoutSeconds must be a positive integer.")));
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => harness.Start(Request()));
+        Assert.Equal("config_invalid", CliJson.CreateFailure(ex).Kind);
+        Assert.Equal(0, harness.Runner.CallCount);
+    }
+
+    [Theory]
+    [InlineData("""{"grokBuild":{"backgroundWaitTimeoutSeconds":900}}""", 900)]
+    [InlineData("""{"runLogViewer":{"enabled":true}}""", null)]
+    [InlineData("""{"grokBuild":{}}""", null)]
+    public void FileSettingsReadBackgroundWaitTimeout(string json, int? expected)
+    {
+        var path = Path.Combine(Directory.CreateTempSubdirectory("caf-grok-settings-").FullName, "config.json");
+        File.WriteAllText(path, json);
+        Assert.Equal(expected, new FileGrokBuildSettingsSource(path).Load().BackgroundWaitTimeoutSeconds);
+    }
+
+    [Theory]
+    [InlineData("""{"grokBuild":{"backgroundWaitTimeoutSeconds":0}}""")]
+    [InlineData("""{"grokBuild":{"backgroundWaitTimeoutSeconds":"900"}}""")]
+    [InlineData("""{"grokBuild":{"backgroundWaitTimeoutSeconds":1.5}}""")]
+    [InlineData("""{"grokBuild":900}""")]
+    [InlineData("""{"grokBuild":""")]
+    public void FileSettingsRejectInvalidValues(string json)
+    {
+        var path = Path.Combine(Directory.CreateTempSubdirectory("caf-grok-settings-").FullName, "config.json");
+        File.WriteAllText(path, json);
+        Assert.Throws<InvalidDataException>(() => new FileGrokBuildSettingsSource(path).Load());
+    }
+
+    [Fact]
+    public void MissingSettingsFileUsesGrokDefault()
+    {
+        var path = Path.Combine(Directory.CreateTempSubdirectory("caf-grok-settings-").FullName, "config.json");
+        Assert.Null(new FileGrokBuildSettingsSource(path).Load().BackgroundWaitTimeoutSeconds);
+    }
+
+    private static async Task WaitForAsync(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (!condition())
+        {
+            if (DateTime.UtcNow > deadline)
+            {
+                throw new TimeoutException("Condition was not met.");
+            }
+
+            await Task.Delay(10);
+        }
+    }
+
     internal static string MeasuredLog(
         string version = Version,
         int pid = Pid,
@@ -2327,7 +2527,7 @@ internal sealed class GrokRescueHarness : IDisposable
 {
     private readonly string _ownedRoot;
 
-    public GrokRescueHarness(string? existingLogPath = null)
+    public GrokRescueHarness(string? existingLogPath = null, IGrokBuildSettingsSource? settings = null)
     {
         if (existingLogPath is null)
         {
@@ -2355,7 +2555,12 @@ internal sealed class GrokRescueHarness : IDisposable
         Runner.ProcessLifetime.Id = GrokInternalCompletionTests.Pid;
         Runner.StartedAtClock = () => Time.GetUtcNow();
         Log = new CountingGrokLogReader(LogPath);
-        Driver = new GrokBuildDriver(Runner, Time, Log, allocateSessionId: static () => GrokInternalCompletionTests.SessionId);
+        Driver = new GrokBuildDriver(
+            Runner,
+            Time,
+            Log,
+            allocateSessionId: static () => GrokInternalCompletionTests.SessionId,
+            settings: settings);
     }
 
     public string Root { get; }
@@ -2383,6 +2588,11 @@ internal sealed class GrokRescueHarness : IDisposable
     public Task<AgentRunResult> Start(AgentRunRequest request, CancellationToken cancellationToken = default)
     {
         return Driver.RunAsync(request, TestRunLogs.CreateLog(Time), null, cancellationToken);
+    }
+
+    public Task<AgentRunResult> StartObserved(AgentRunRequest request, IAgentRunObserver observer)
+    {
+        return Driver.RunAsync(request, TestRunLogs.CreateLog(Time), null, CancellationToken.None, observer);
     }
 
     public async Task StartedAsync()
@@ -2459,6 +2669,53 @@ internal sealed class GrokRescueHarness : IDisposable
         {
             CliJson.TraceException(ex);
         }
+    }
+}
+
+internal sealed class RecordingRunObserver : IAgentRunObserver
+{
+    private readonly object _gate = new();
+    private readonly List<AgentJobAttention?> _changes = new();
+
+    public Func<bool, string?>? Source { get; private set; }
+
+    public IReadOnlyList<AgentJobAttention?> Changes
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _changes.ToArray();
+            }
+        }
+    }
+
+    public void AttachObservedOutputSource(Func<bool, string?> readText)
+    {
+        Source = readText;
+    }
+
+    public void OnAttentionChanged(AgentJobAttention? attention)
+    {
+        lock (_gate)
+        {
+            _changes.Add(attention);
+        }
+    }
+}
+
+internal sealed class StubGrokBuildSettingsSource : IGrokBuildSettingsSource
+{
+    private readonly Func<GrokBuildSettings> _load;
+
+    public StubGrokBuildSettingsSource(Func<GrokBuildSettings> load)
+    {
+        _load = load;
+    }
+
+    public GrokBuildSettings Load()
+    {
+        return _load();
     }
 }
 

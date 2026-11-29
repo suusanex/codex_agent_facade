@@ -4,22 +4,6 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 
 /// <summary>
-/// ユーザー領域の Facade 設定。publish 成果物とは別パスに置く。
-/// </summary>
-public static class FacadeUserConfig
-{
-    public const string FileName = "config.json";
-
-    public static string GetDefaultPath()
-    {
-        return Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            "." + AgentRunLogFactory.DefaultProductDirectoryName,
-            FileName);
-    }
-}
-
-/// <summary>
 /// run log viewer の有効フラグ。未設定時は無効。既存の job 開始で Terminal を開かない。
 /// </summary>
 public sealed record RunLogViewerSettings(bool Enabled)

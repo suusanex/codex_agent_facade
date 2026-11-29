@@ -28,6 +28,7 @@
 #:include ../src/AgentJob.cs
 #:include ../src/AgentJobService.cs
 #:include ../src/RunLogViewerLauncher.cs
+#:include ../src/FacadeUserConfig.cs
 #:include ../src/RunLogViewerSession.cs
 #:include ../src/McpHttpHost.cs
 #:include ../src/AgentCli.cs
