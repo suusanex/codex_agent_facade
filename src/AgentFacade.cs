@@ -166,7 +166,8 @@ public sealed class AgentFacade
         CancellationToken cancellationToken,
         string? runId,
         Action<IAgentRunLog>? onLogStarted,
-        Action<SessionBindingInfo>? onSessionBound)
+        Action<SessionBindingInfo>? onSessionBound,
+        IAgentRunObserver? observer = null)
     {
         try
         {
@@ -192,7 +193,7 @@ public sealed class AgentFacade
             {
                 GitHubCopilotAgent => await _gitHubCopilot.RunAsync(request, log, onStdoutLine, cancellationToken)
                     .ConfigureAwait(false),
-                GrokBuildAgent => await _grokBuild.RunAsync(request, log, onStdoutLine, cancellationToken)
+                GrokBuildAgent => await _grokBuild.RunAsync(request, log, onStdoutLine, cancellationToken, observer)
                     .ConfigureAwait(false),
                 CursorAgent => await _cursorCli.RunAsync(request, log, onStdoutLine, cancellationToken)
                     .ConfigureAwait(false),

@@ -182,7 +182,8 @@ public sealed class AgentJobService
     }
 
     /// <summary>
-    /// 既存 job が terminal になるまで待つ。新しい worker は開始・再実行しない。
+    /// 既存 job が terminal になるか、未通知の attention が発生するまで待つ。新しい worker は開始・再実行しない。
+    /// attention は wait で一度だけ早期復帰に使い、通知済みにする。get は通知状態を変えない。
     /// timeout では running snapshot を返し、waiter の cancel は job を止めない。
     /// </summary>
     public async Task<AgentJobSnapshot> WaitAsync(
@@ -213,7 +214,23 @@ public sealed class AgentJobService
             timeoutCts.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
             try
             {
-                await live.WhenTerminal.WaitAsync(timeoutCts.Token).ConfigureAwait(false);
+                while (true)
+                {
+                    // 先に発生待ち task を取ってから確認し、確認直後の発生を取りこぼさない。
+                    var raised = live.AttentionRaised;
+                    if (live.TryTakeUnnotifiedAttention())
+                    {
+                        return live.CreateSnapshot();
+                    }
+
+                    var finished = await Task.WhenAny(live.WhenTerminal, raised)
+                        .WaitAsync(timeoutCts.Token)
+                        .ConfigureAwait(false);
+                    if (finished == live.WhenTerminal)
+                    {
+                        break;
+                    }
+                }
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
@@ -267,7 +284,8 @@ public sealed class AgentJobService
                     job.CancellationToken,
                     job.JobId,
                     onLogStarted: log => job.AttachRunLog(log, next => Persist(ToRecord(job, next, fingerprint))),
-                    onSessionBound: binding => job.RecordBoundSession(binding, next => Persist(ToRecord(job, next, fingerprint))))
+                    onSessionBound: binding => job.RecordBoundSession(binding, next => Persist(ToRecord(job, next, fingerprint))),
+                    observer: job)
                 .ConfigureAwait(false);
             if (job.Complete(result, next => Persist(ToRecord(job, next, fingerprint))))
             {
@@ -1067,7 +1085,8 @@ public sealed class AgentJobService
             record.RemotePhase ?? record.Jules?.RemotePhase,
             record.Artifacts ?? record.Jules?.Artifacts,
             record.Jules,
-            record.Recovery);
+            record.Recovery,
+            record.ObservedOutput);
     }
 
     private static AgentJobRecord ToRecord(AgentJob job, AgentJobSnapshot snapshot, string fingerprint)
@@ -1097,7 +1116,9 @@ public sealed class AgentJobService
             snapshot.Artifacts,
             eventsLogPath,
             snapshot.Recovery,
-            recoveryFinalized);
+            recoveryFinalized,
+            // attention は実行中の一時状態なので保存しない。
+            snapshot.ObservedOutput);
     }
 
     private static AgentJobFailure CreateFailure(Exception exception)
@@ -1122,6 +1143,7 @@ internal sealed record AgentJobRecord(
     IReadOnlyList<AgentJobArtifact>? Artifacts = null,
     string? EventsLogPath = null,
     AgentSessionRecovery? Recovery = null,
-    bool RecoveryFinalized = false);
+    bool RecoveryFinalized = false,
+    AgentObservedOutput? ObservedOutput = null);
 
 

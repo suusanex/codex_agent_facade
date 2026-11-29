@@ -2,6 +2,110 @@ using System.Text;
 using System.Text.Json;
 
 /// <summary>
+/// config.json の grokBuild 節。キーが無い項目は Grok の既定値に任せる。
+/// </summary>
+public sealed record GrokBuildSettings(int? BackgroundWaitTimeoutSeconds)
+{
+    public static GrokBuildSettings Default { get; } = new(BackgroundWaitTimeoutSeconds: null);
+}
+
+public interface IGrokBuildSettingsSource
+{
+    /// <summary>
+    /// 設定を読む。不正値や読取失敗は例外にする。ファイルが無いときは既定値を返す。
+    /// </summary>
+    GrokBuildSettings Load();
+}
+
+internal sealed class DefaultGrokBuildSettingsSource : IGrokBuildSettingsSource
+{
+    public static DefaultGrokBuildSettingsSource Instance { get; } = new();
+
+    public GrokBuildSettings Load()
+    {
+        return GrokBuildSettings.Default;
+    }
+}
+
+/// <summary>
+/// ユーザー領域の config.json から grokBuild 節を Grok 起動ごとに読む。
+/// runLogViewer と違い、不正値は無視せず job を失敗させる。
+/// </summary>
+public sealed class FileGrokBuildSettingsSource : IGrokBuildSettingsSource
+{
+    private readonly string _path;
+
+    public FileGrokBuildSettingsSource(string path)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        _path = path;
+    }
+
+    public GrokBuildSettings Load()
+    {
+        string text;
+        try
+        {
+            using var stream = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var reader = new StreamReader(stream);
+            text = reader.ReadToEnd();
+        }
+        catch (FileNotFoundException)
+        {
+            return GrokBuildSettings.Default;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return GrokBuildSettings.Default;
+        }
+
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(text);
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException($"Facade config is not valid JSON. path={_path}", ex);
+        }
+
+        using (document)
+        {
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                throw new InvalidDataException($"Facade config root must be an object. path={_path}");
+            }
+
+            if (!root.TryGetProperty("grokBuild", out var section))
+            {
+                return GrokBuildSettings.Default;
+            }
+
+            if (section.ValueKind != JsonValueKind.Object)
+            {
+                throw new InvalidDataException($"grokBuild must be an object. path={_path}");
+            }
+
+            if (!section.TryGetProperty("backgroundWaitTimeoutSeconds", out var timeout))
+            {
+                return GrokBuildSettings.Default;
+            }
+
+            if (timeout.ValueKind != JsonValueKind.Number
+                || !timeout.TryGetInt32(out var seconds)
+                || seconds <= 0)
+            {
+                throw new InvalidDataException(
+                    $"grokBuild.backgroundWaitTimeoutSeconds must be a positive integer. path={_path}");
+            }
+
+            return new GrokBuildSettings(seconds);
+        }
+    }
+}
+
+/// <summary>
 /// Grok Build CLI の non-interactive 経路へ変換する Driver。
 /// </summary>
 public sealed class GrokBuildDriver
@@ -9,15 +113,22 @@ public sealed class GrokBuildDriver
     internal const string InternalPromptDoneReason = "grok_internal_prompt_done";
     internal static readonly TimeSpan IdleBeforeLogCheck = TimeSpan.FromMinutes(5);
     internal static readonly TimeSpan LogRecheckInterval = TimeSpan.FromSeconds(15);
+    internal static readonly TimeSpan IdleBeforeAttentionCheck = TimeSpan.FromSeconds(30);
 
     private readonly IProcessRunner _processRunner;
     private readonly TimeProvider _timeProvider;
     private readonly IGrokUnifiedLogReader _logReader;
     private readonly IGrokAcpProcessFactory _acpProcesses;
     private readonly Func<string> _allocateSessionId;
+    private readonly IGrokBuildSettingsSource _settings;
 
     public GrokBuildDriver(IProcessRunner processRunner)
-        : this(processRunner, TimeProvider.System, FileGrokUnifiedLogReader.CreateDefault(), null)
+        : this(processRunner, new FileGrokBuildSettingsSource(FacadeUserConfig.GetDefaultPath()))
+    {
+    }
+
+    public GrokBuildDriver(IProcessRunner processRunner, IGrokBuildSettingsSource settings)
+        : this(processRunner, TimeProvider.System, FileGrokUnifiedLogReader.CreateDefault(), null, settings: settings)
     {
     }
 
@@ -26,7 +137,8 @@ public sealed class GrokBuildDriver
         TimeProvider timeProvider,
         IGrokUnifiedLogReader logReader,
         IGrokAcpProcessFactory? acpProcesses = null,
-        Func<string>? allocateSessionId = null)
+        Func<string>? allocateSessionId = null,
+        IGrokBuildSettingsSource? settings = null)
     {
         ArgumentNullException.ThrowIfNull(processRunner);
         ArgumentNullException.ThrowIfNull(timeProvider);
@@ -36,13 +148,24 @@ public sealed class GrokBuildDriver
         _logReader = logReader;
         _acpProcesses = acpProcesses ?? new GrokAcpProcessFactory();
         _allocateSessionId = allocateSessionId ?? (() => Guid.NewGuid().ToString("D"));
+        _settings = settings ?? DefaultGrokBuildSettingsSource.Instance;
     }
 
-    public async Task<AgentRunResult> RunAsync(
+    public Task<AgentRunResult> RunAsync(
         AgentRunRequest request,
         IAgentRunLog runLog,
         Action<string>? onStdoutLine,
         CancellationToken cancellationToken)
+    {
+        return RunAsync(request, runLog, onStdoutLine, cancellationToken, observer: null);
+    }
+
+    internal async Task<AgentRunResult> RunAsync(
+        AgentRunRequest request,
+        IAgentRunLog runLog,
+        Action<string>? onStdoutLine,
+        CancellationToken cancellationToken,
+        IAgentRunObserver? observer)
     {
         if (request.RunMode is not null)
         {
@@ -54,9 +177,10 @@ public sealed class GrokBuildDriver
             return await RunPlanAsync(request, runLog, cancellationToken).ConfigureAwait(false);
         }
 
+        var settings = LoadSettings();
         var resume = !string.IsNullOrWhiteSpace(request.SessionId);
         var sessionId = resume ? request.SessionId! : AllocateSessionId();
-        var arguments = BuildArguments(request, resume ? null : sessionId);
+        var arguments = BuildArguments(request, resume ? null : sessionId, settings.BackgroundWaitTimeoutSeconds);
         runLog.BindSession(sessionId, resume ? SessionBinding.Resume : SessionBinding.Preallocated);
         var prompt = ApplyGrokSkills(request.Prompt, request.Skills);
         runLog.WriteStarted(new AgentRunStartedInfo(
@@ -74,6 +198,7 @@ public sealed class GrokBuildDriver
             RunMode: request.RunMode));
 
         var accumulator = new GrokStreamAccumulator(runLog);
+        observer?.AttachObservedOutputSource(accumulator.ReadObservedText);
         var signal = new ProcessCompletionSignal();
         var watch = new GrokCompletionWatch(
             _timeProvider,
@@ -81,7 +206,8 @@ public sealed class GrokBuildDriver
             accumulator,
             signal,
             sessionId,
-            request.ReasoningEffort);
+            request.ReasoningEffort,
+            observer is null ? null : observer.OnAttentionChanged);
         GrokLogCursor cursor;
         try
         {
@@ -246,7 +372,10 @@ public sealed class GrokBuildDriver
             ProcessTermination: watch.Confirmed ? processResult.Termination : null);
     }
 
-    internal static List<string> BuildArguments(AgentRunRequest request, string? allocatedSessionId = null)
+    internal static List<string> BuildArguments(
+        AgentRunRequest request,
+        string? allocatedSessionId = null,
+        int? backgroundWaitTimeoutSeconds = null)
     {
         var prompt = ApplyGrokSkills(request.Prompt, request.Skills);
         var arguments = new List<string>
@@ -259,6 +388,13 @@ public sealed class GrokBuildDriver
             "--output-format",
             "streaming-json",
         };
+
+        if (backgroundWaitTimeoutSeconds is { } waitSeconds)
+        {
+            // help には出ないが 1.0.62 以降のヘッドレス実行が受け付ける。未設定時は Grok の既定値に任せる。
+            arguments.Add("--background-wait-timeout");
+            arguments.Add(waitSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
 
         if (request.AutoApprove)
         {
@@ -478,6 +614,21 @@ public sealed class GrokBuildDriver
         return "/" + name;
     }
 
+    private GrokBuildSettings LoadSettings()
+    {
+        try
+        {
+            return _settings.Load();
+        }
+        catch (Exception ex)
+        {
+            var failure = new InvalidOperationException("Failed to load Grok Build settings from the facade config.", ex);
+            CliJson.MarkFailure(failure, "config_invalid", "Facade config for grok-build is invalid: " + ex.Message);
+            CliJson.TraceException(failure);
+            throw failure;
+        }
+    }
+
     private string AllocateSessionId()
     {
         string sessionId;
@@ -558,10 +709,25 @@ internal sealed class GrokStreamAccumulator
     private string? _ambiguousReason;
     private bool _hasSeenEndEvent;
     private string? _endStopReason;
+    private int _latestMessageStart;
 
     public GrokStreamAccumulator(IAgentRunLog runLog)
     {
         _runLog = runLog;
+    }
+
+    /// <summary>
+    /// 観測済みの応答本文を返す。<paramref name="all"/> が false なら最後の tool 呼び出し以降だけ。
+    /// 完了判定に依存しない読取で、凍結状態も変えない。
+    /// </summary>
+    public string? ReadObservedText(bool all)
+    {
+        lock (_gate)
+        {
+            var start = all ? 0 : Math.Min(_latestMessageStart, _text.Length);
+            var text = _text.ToString(start, _text.Length - start);
+            return string.IsNullOrWhiteSpace(text) ? null : text;
+        }
     }
 
     public GrokStreamSnapshot GetWatchSnapshot(
@@ -702,6 +868,8 @@ internal sealed class GrokStreamAccumulator
 
         if (string.Equals(type, "tool_call", StringComparison.OrdinalIgnoreCase))
         {
+            // 実行中に公開する latest_message は、最後の tool 呼び出し以降の応答本文に限る。
+            _latestMessageStart = _text.Length;
             ObserveToolCall(root);
             return;
         }
@@ -1263,6 +1431,9 @@ internal sealed class GrokCompletionWatch
     private readonly GrokPromptCorrelation _correlation = new();
     private readonly string? _resumeSessionId;
     private readonly string? _reasoningEffort;
+    private readonly Action<AgentJobAttention?>? _onAttentionChanged;
+    private readonly object _attentionGate = new();
+    private bool _attentionActive;
     private GrokLogCursor? _cursor;
     private IProcessLifetime? _process;
     private int _processId;
@@ -1279,7 +1450,8 @@ internal sealed class GrokCompletionWatch
         GrokStreamAccumulator accumulator,
         ProcessCompletionSignal signal,
         string? resumeSessionId,
-        string? reasoningEffort)
+        string? reasoningEffort,
+        Action<AgentJobAttention?>? onAttentionChanged = null)
     {
         _timeProvider = timeProvider;
         _logReader = logReader;
@@ -1287,6 +1459,7 @@ internal sealed class GrokCompletionWatch
         _signal = signal;
         _resumeSessionId = resumeSessionId;
         _reasoningEffort = reasoningEffort;
+        _onAttentionChanged = onAttentionChanged;
     }
 
     public bool Confirmed => Volatile.Read(ref _confirmed) == 1;
@@ -1307,6 +1480,21 @@ internal sealed class GrokCompletionWatch
     public void MarkProgress(DateTimeOffset now)
     {
         _activity.Mark(now);
+        if (_onAttentionChanged is null)
+        {
+            return;
+        }
+
+        lock (_attentionGate)
+        {
+            if (!_attentionActive)
+            {
+                return;
+            }
+
+            _attentionActive = false;
+            _onAttentionChanged(null);
+        }
     }
 
     public void AppendStderr(string line)
@@ -1447,6 +1635,9 @@ internal sealed class GrokCompletionWatch
         try
         {
             var nextCheck = launchedAt + GrokBuildDriver.IdleBeforeLogCheck;
+            DateTimeOffset? nextAttentionCheck = _onAttentionChanged is null
+                ? null
+                : launchedAt + GrokBuildDriver.IdleBeforeAttentionCheck;
             while (!cancellationToken.IsCancellationRequested && !_signal.IsSignaled && !_stopped)
             {
                 if (HasIgnoredEffort())
@@ -1456,7 +1647,8 @@ internal sealed class GrokCompletionWatch
                 }
 
                 var now = _timeProvider.GetUtcNow();
-                var wait = nextCheck - now;
+                var target = nextAttentionCheck is { } attentionAt && attentionAt < nextCheck ? attentionAt : nextCheck;
+                var wait = target - now;
                 if (wait < TimeSpan.Zero)
                 {
                     wait = TimeSpan.Zero;
@@ -1481,6 +1673,11 @@ internal sealed class GrokCompletionWatch
                         }
 
                         nextCheck = _activity.LastProgress + GrokBuildDriver.IdleBeforeLogCheck;
+                        if (_onAttentionChanged is not null)
+                        {
+                            nextAttentionCheck = _activity.LastProgress + GrokBuildDriver.IdleBeforeAttentionCheck;
+                        }
+
                         continue;
                     }
 
@@ -1493,6 +1690,31 @@ internal sealed class GrokCompletionWatch
                 }
 
                 now = _timeProvider.GetUtcNow();
+                if (nextAttentionCheck is { } dueAttention && now >= dueAttention)
+                {
+                    var progressAt = _activity.LastProgress;
+                    if (now - progressAt < GrokBuildDriver.IdleBeforeAttentionCheck)
+                    {
+                        nextAttentionCheck = progressAt + GrokBuildDriver.IdleBeforeAttentionCheck;
+                    }
+                    else
+                    {
+                        // attention は通知だけで、完了確定・救済はしない。立てた後は次の進捗まで再判定しない。
+                        nextAttentionCheck = TryRaiseAttention(processId, launchedAt, progressAt)
+                            ? null
+                            : now + GrokBuildDriver.LogRecheckInterval;
+                        if (_stopped)
+                        {
+                            return;
+                        }
+                    }
+                }
+
+                if (now < nextCheck)
+                {
+                    continue;
+                }
+
                 if (now - _activity.LastProgress < GrokBuildDriver.IdleBeforeLogCheck)
                 {
                     nextCheck = _activity.LastProgress + GrokBuildDriver.IdleBeforeLogCheck;
@@ -1595,6 +1817,65 @@ internal sealed class GrokCompletionWatch
 
         Evidence = success;
         _signal.Notify();
+        return true;
+    }
+
+    /// <summary>
+    /// 前景ターンが終わり、背景作業だけが残って stream が止まっていれば attention を立てる。
+    /// 完了確定・救済・停止はしない。立てたか判定を打ち切ったときは true を返す。
+    /// </summary>
+    private bool TryRaiseAttention(int processId, DateTimeOffset launchedAt, DateTimeOffset progressAt)
+    {
+        if (_stopped || _cursor is null)
+        {
+            return true;
+        }
+
+        var snapshot = CaptureWatchSnapshot();
+        if (!snapshot.HasPendingBackgroundWork || snapshot.HasInFlightForegroundTool)
+        {
+            return false;
+        }
+
+        if (!ObservePendingLogLines(processId, launchedAt, stopOnFailure: true))
+        {
+            FacadeLog.Information("Grok attention was not raised because the internal log could not be correlated.");
+            return true;
+        }
+
+        if (_correlation.HasIndeterminateState
+            || _correlation.IsAbandoned
+            || _correlation.PromptFailed
+            || !_correlation.HasFinishedPrompt
+            || _correlation.IsPromptInFlight)
+        {
+            return false;
+        }
+
+        snapshot = CaptureWatchSnapshot();
+        if (!snapshot.HasPendingBackgroundWork || snapshot.HasInFlightForegroundTool)
+        {
+            return false;
+        }
+
+        var attention = new AgentJobAttention(
+            AgentJobAttentionKind.TurnEndedBackgroundPending,
+            snapshot.PendingDescription);
+        lock (_attentionGate)
+        {
+            // 判定中に進捗が来ていれば、その進捗で消える注意を後から立てない。
+            if (_activity.LastProgress != progressAt)
+            {
+                return false;
+            }
+
+            _attentionActive = true;
+            _onAttentionChanged!(attention);
+        }
+
+        FacadeLog.Information(
+            "Grok turn ended while background work is pending. Attention was raised: "
+            + (snapshot.PendingDescription ?? "background work"));
         return true;
     }
 

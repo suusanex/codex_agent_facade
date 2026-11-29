@@ -15,6 +15,7 @@
 #:include GrokInternalLog.cs
 #:include GrokPlanSession.cs
 #:include GrokBuildDriver.cs
+#:include FacadeUserConfig.cs
 #:include CursorCliDriver.cs
 #:include CodexCliDriver.cs
 #:include AntigravityCliDriver.cs

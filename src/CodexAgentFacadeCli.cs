@@ -22,6 +22,7 @@
 #:include JulesDriver.cs
 #:include AgentJob.cs
 #:include RunLogViewerLauncher.cs
+#:include FacadeUserConfig.cs
 #:include AgentCli.cs
 
 using System.Text;
@@ -96,7 +97,9 @@ static async Task<int> RunAsync(string[] args, string productDirectory, string d
     var processRunner = new ProcessRunner();
     var facade = new AgentFacade(
         new GitHubCopilotDriver(processRunner),
-        new GrokBuildDriver(processRunner),
+        new GrokBuildDriver(
+            processRunner,
+            new FileGrokBuildSettingsSource(Path.Combine(productDirectory, FacadeUserConfig.FileName))),
         new CursorCliDriver(processRunner),
         new CodexCliDriver(processRunner),
         new AgentRunLogFactory(ResolveRunLogDirectory(productDirectory), TimeProvider.System),

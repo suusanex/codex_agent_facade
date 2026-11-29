@@ -283,6 +283,11 @@ internal sealed class GrokPromptCorrelation
     public bool IsPromptInFlight => _activePromptId is not null;
 
     /// <summary>
+    /// 対象 session のターンが 1 回以上 done まで進んだ。
+    /// </summary>
+    public bool HasFinishedPrompt => _lastFinishedPromptId is not null;
+
+    /// <summary>
     /// まだ開始されていない wake、task に結び付かない queue、または task id の無い admission が残っている。
     /// 結果取得済みかは含まない。完了判定は <see cref="HasUnresolvedWake"/> を使う。
     /// </summary>

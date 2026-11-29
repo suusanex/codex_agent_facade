@@ -187,7 +187,15 @@ distinct な agent job / distinct な `start_agent` ごとに、呼び出し側�
 
 Cursor は terminal `result.result` とassistantイベントの対応を確認できる場合だけ、最後のassistant報告を `final_response` として返す。対応を確認できないterminal resultや、result自体が欠落する形式では、情報を削らず `assistant_transcript` として返す。Copilot は対になった `assistant.turn_start` / `assistant.turn_end` とterminal `result`を確認できる場合だけ、最後に完了したassistant turnを `final_response` とする。未完了turn、他種イベントのcompleted属性、対応 lifecycle が確認できない旧形式では、認識済みassistant本文の連結を `assistant_transcript` とする。過去 turn、reasoning、tool の前後の断片を根拠なく削除したり、暗黙に要約・truncateしたりしない。
 
-`failed` / `cancelled` のsnapshotは `error` を返す。`failed` には可能な場合、`failure.kind`（`process_start_failed` / `non_zero_exit` / `output_parse_failed` / `option_not_applied` / `session_mismatch` / `facade_interrupted` / `internal_error` に加え、Grok Build の `grok_incomplete_background_wait` / `grok_internal_state_indeterminate`、Antigravity / Jules の `agent_error` / `incomplete_run` / `submission_unknown` / `activity_correlation_failed` / `artifact_persist_failed` / `repository_rejected` / `remote_failed` / `remote_rejected` / `credential_missing` / `communication_error` / `session_locked`）、単一行で redaction 済みの最大 512 文字の `summary`、取得できた `exitCode`、生成済み run log の参照を含める。さらに local CLI agent（`github-copilot`, `grok-build`, `cursor`, `codex`, `antigravity`）の `failed` / `cancelled` では、実行中に外部 session ID が `session_bound` として確定済みだった場合（Facade 異常終了・再起動や `cancel_agent_job` 後を含む）に `recovery: {"status": "bound", "sessionId": "...", "bindingSource": "..."}` を返す。未確定なら `recovery` を省略し、run log の欠落・読取不能・破損・不整合時は `recovery: {"status": "unavailable", "reason": "..."}` を返して未確定と区別する。例外全文、stdout/stderr 全文、raw stream は公開しない。不明なjob IDや不正な引数などtool呼び出し自体の失敗だけをMCP tool errorとし、workerの失敗を成功扱いや別jobへのフォールバックへ変換しない。Jules の `cancel_agent_job` は remote session を変えず、tool error として unsupported を返す。
+`failed` / `cancelled` のsnapshotは `error` を返す。`failed` には可能な場合、`failure.kind`（`process_start_failed` / `non_zero_exit` / `output_parse_failed` / `option_not_applied` / `session_mismatch` / `facade_interrupted` / `internal_error` に加え、Grok Build の `grok_incomplete_background_wait` / `grok_internal_state_indeterminate` / `config_invalid`、Antigravity / Jules の `agent_error` / `incomplete_run` / `submission_unknown` / `activity_correlation_failed` / `artifact_persist_failed` / `repository_rejected` / `remote_failed` / `remote_rejected` / `credential_missing` / `communication_error` / `session_locked`）、単一行で redaction 済みの最大 512 文字の `summary`、取得できた `exitCode`、生成済み run log の参照を含める。さらに local CLI agent（`github-copilot`, `grok-build`, `cursor`, `codex`, `antigravity`）の `failed` / `cancelled` では、実行中に外部 session ID が `session_bound` として確定済みだった場合（Facade 異常終了・再起動や `cancel_agent_job` 後を含む）に `recovery: {"status": "bound", "sessionId": "...", "bindingSource": "..."}` を返す。未確定なら `recovery` を省略し、run log の欠落・読取不能・破損・不整合時は `recovery: {"status": "unavailable", "reason": "..."}` を返して未確定と区別する。例外全文、stdout/stderr 全文、raw stream は公開しない。不明なjob IDや不正な引数などtool呼び出し自体の失敗だけをMCP tool errorとし、workerの失敗を成功扱いや別jobへのフォールバックへ変換しない。Jules の `cancel_agent_job` は remote session を変えず、tool error として unsupported を返す。
+
+`observedOutput` は `result` とは別の、成功確定ではない観測本文である。`{"text": "...", "scope": "..."}` の形で返す。
+
+- `failed` / `cancelled` では、失敗・取消までに受け取った応答本文を `scope: "all"` で返し、job 記録にも保存する。現在は Grok Build（通常実行）だけが返す。本文が無ければ省略する
+- Grok Build の `running` では、最新 tool call 以降の本文を `scope: "latest_message"` で返す
+- `completed` では返さない。成果は `result.outputText` を使う
+
+Grok Build の `running` snapshot には `attention: {"kind": "turn_ended_background_pending", "pendingDescription": "..."}` が付くことがある。Grok の prompt が完了した（内部ログの done を確認済み）のに background task が残り、30 秒間出力が無いときに付く。Grok がブラウザ認証などユーザー操作を待っている可能性を示す構造的な信号であり、本文の意味は判定しない。新しい出力が来れば消える。保存はしない。
 
 ### `wait_agent_job`
 
@@ -196,7 +204,7 @@ Cursor は terminal `result.result` とassistantイベントの対応を確認�
 | `job_id` | はい | `start_agent` が返した `jobId` |
 | `timeout_seconds` | いいえ | terminal まで待つ上限秒。省略時は `300`。明示時の範囲は 1〜86400 |
 
-通常の完了待ちは `wait_agent_job(job_id)` とし、`timeout_seconds` を省略する。診断・テスト・上位環境の明示的な制約など、既定値を上書きする理由がある場合だけ指定する。新しい worker を開始・再実行しない。既に terminal なら即時に返す。running なら terminal 化または待機上限まで待つ。timeout 時は `status=running` の snapshot を返し、worker は継続する。wait 呼び出しのキャンセル・切断・timeout だけでは worker を cancel しない。worker 停止は `cancel_agent_job` の責務である。
+通常の完了待ちは `wait_agent_job(job_id)` とし、`timeout_seconds` を省略する。診断・テスト・上位環境の明示的な制約など、既定値を上書きする理由がある場合だけ指定する。新しい worker を開始・再実行しない。既に terminal なら即時に返す。running なら terminal 化または待機上限まで待つ。Grok Build で新しい `attention` が発生したときも、`status=running` のまま一度だけ返す。同じ `attention` で次の wait は早期に戻らない（通知済みはサーバー側で記録する。`get_agent_job` は通知済みにしない）。timeout 時は `status=running` の snapshot を返し、worker は継続する。wait 呼び出しのキャンセル・切断・timeout だけでは worker を cancel しない。worker 停止は `cancel_agent_job` の責務である。
 
 `completed` は Facade が worker の成功結果を確定したことを示す。GitHub Copilot、Cursor、Codex では外部 CLI の終了に対応する。Grok Build では、正式な `end` が無くプロセスが残っていても、起動した PID・session に対応する内部ログで未解消の monitor / background task / wake が無い最終 prompt の完了を確認でき、取得済みの非空本文がある場合は `completed` になる。そのとき `completionReason` は `grok_internal_prompt_done` であり、`exitCode` は実際に取得できたコードだけを返す。逆に background wait が未解消のまま終了した場合は `grok_incomplete_background_wait`、`end` 不在のまま内部状態が不確定・失敗・進行中だった場合は `grok_internal_state_indeterminate` として `failed` になる。最終 prompt が `ok=true` で終わり、CLI が `end_turn` または内部完了で終わった場合、結果取得済みの `task-completed-<task_id>` wake は未処理にしない。結果未取得の wake が残るときは `grok_internal_state_indeterminate` とし、summary にその task id を含める。後続 prompt の開始は、その prompt が表す wake だけを消費する。未開始の task wake や別の queue は残す。この経路は Grok の内部ログ形式に依存する暫定措置で、他の agent には適用しない。親エージェントは応答、差分、テスト、run log などをレビューしてから受入判断を行う。`failed`、応答喪失、wait timeout は別状態として扱い、応答喪失の回収 retry は同じ `request_id` を使って既存 job を取得する。
 
@@ -276,6 +284,20 @@ agent job の開始時に、その job の `{jobId}.log` を Windows Terminal �
 - Facade プロセスが terminal 行を書く前に終了した場合、開いている viewer はそのまま残る。ウィンドウを閉じても job 記録は変わらない。
 
 `runId` は `jobId` と同じ値である。パスは completed の `result` に含まれる。heartbeat は 15 秒間隔で、経過時間・process 生存・最後の外部出力からの経過を記録する。出力が無いこととハングは同義ではない。認証情報・credential・token は書き込み前に `[REDACTED]` へ置換する。起動時には PATH 解決後の実行ファイル、wrapper 種別、host / wrapper switch と論理引数を記録する。
+
+## Grok Build の background wait 上限
+
+Grok Build はターン終了後も background task の完了を待ち、上限（Grok 既定 600 秒）を超えると exit code 1 で終了する。上限は run log viewer と同じ `%USERPROFILE%\.codex-agent-facade\config.json` で変えられる。
+
+```json
+{
+  "grokBuild": {
+    "backgroundWaitTimeoutSeconds": 900
+  }
+}
+```
+
+設定すると Grok 通常実行に `--background-wait-timeout <秒>` を渡す。plan 実行には渡さない。ファイル・`grokBuild`・キーが無ければ引数を渡さず Grok の既定に任せる。Grok 起動ごとに読むので Facade の再起動は不要。JSON が壊れている、`grokBuild` が object でない、値が正の整数でない場合は、Grok を起動せず job を `failed`（`failure.kind=config_invalid`）にする。CLI（`CodexAgentFacadeCli.exe`）も同じ `config.json` を読む。
 
 ## 親エージェント用 Skill のグローバル導入
 

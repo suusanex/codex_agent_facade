@@ -74,7 +74,7 @@ payload の出典は、この Skill を呼び出した実際のユーザー mess
 3. `start_agent` 直前の preflight を行う。required field が欠けている場合は呼ばない。
 4. `start_agent` を呼ぶ。
 5. 返された同じ `jobId` に対して、通常は `timeout_seconds` を指定せず `wait_agent_job(job_id)` を呼ぶ。診断・テスト・上位環境の明示的な制約など、既定の300秒を上書きする理由がある場合だけ指定する。
-6. terminal result を取得する。timeout で `running` が返った場合だけ、同じ `jobId` で再度 `wait_agent_job` する。`get_agent_job` の短周期 poll はしない。
+6. terminal result を取得する。timeout で `running` が返った場合だけ、同じ `jobId` で再度 `wait_agent_job` する。`get_agent_job` の短周期 poll はしない。`running` に `attention` が含まれる場合は、下記「実行中の attention」に従ってから同じ `jobId` で再度 `wait_agent_job` する。
 7. `completed` なら `result.outputText` をユーザーへ中継する。これがユーザーへの主たる応答である。
 8. 次の turn で同一 Grok session を継続できるよう `result.sessionId` を保持する。この値は次の Follow-up continuation の `session_id` であり、次の `request_id` ではない。
 9. Facade / tool 呼び出しそのものが失敗した場合、その失敗をユーザーへ報告して停止する。対象作業をCodex自身で実行したり、成功した回答を作ったりしない。
@@ -160,6 +160,15 @@ required field が欠けている場合は `start_agent` を呼ばず、その f
 
 `result.outputText` を受け取ったあと、Codex は独自回答を追加しない。不足していると思った箇所を補完しない。別の調査結果を混ぜない。外部 agent の結論を再設計しない。自分で続きを実装しない。この Skill の役割は relay である。外部 agent の結果そのものがユーザーへの主たる応答である。
 
-`failed` / `cancelled` のときは失敗・取消の状態と原因を維持して報告し、`completed` へ読み替えない。`recovery.status == "bound"` があれば `recovery.sessionId` を継続可能 ID として併せて報告できるが、ID の存在は正常完了や再開成功を保証しない。`recovery` 無しや `recovery.status == "unavailable"`（`recovery.reason`）時は推測せず継続不可と報告する。
+`failed` / `cancelled` のときは失敗・取消の状態と原因を維持して報告し、`completed` へ読み替えない。`observedOutput`（`scope: "all"`）があれば、失敗・取消までに Grok が出力した本文として、未完了であることを明示したうえで中継できる。`observedOutput` は成功確定の `result.outputText` ではない。`recovery.status == "bound"` があれば `recovery.sessionId` を継続可能 ID として併せて報告できるが、ID の存在は正常完了や再開成功を保証しない。`recovery` 無しや `recovery.status == "unavailable"`（`recovery.reason`）時は推測せず継続不可と報告する。
+
+## 実行中の attention
+
+`wait_agent_job` は、Grok のターンが終わったのにバックグラウンド処理が残っているとき、`status: "running"` のまま `attention.kind == "turn_ended_background_pending"` を付けて一度だけ戻る。Grok がブラウザ認証などユーザー操作を待っている可能性がある。
+
+- `observedOutput.text`（`scope: "latest_message"`、Grok の最新メッセージ）をユーザーへそのまま中継し、job はまだ実行中であると伝える。Codex は本文の意味を補完・解釈しない
+- その後、同じ `jobId` で `wait_agent_job` を再度呼ぶ。通知済みの `attention` では再度早期復帰しない
+- job を取消・再実行しない。ユーザーが操作するとバックグラウンド処理が進み、Grok が再開する可能性がある
+- Grok の待機上限（既定600秒）を超えると job は `failed` になる。上限は Facade 設定 `grokBuild.backgroundWaitTimeoutSeconds` で変えられる
 
 `outputKind` が `plan` のときは `result.outputText` に加え `result.sessionId` と `result.planPath` を中継する。workspace 上の plan ファイルは呼び出し側向けの公開成果物であり、同じ session の改訂成功時に上書きされる。改訂時の正本は Grok session 内の plan であり、workspace 上のファイルを直接編集しても次回の Plan には反映されない。
