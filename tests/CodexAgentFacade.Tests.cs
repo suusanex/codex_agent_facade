@@ -321,6 +321,34 @@ public sealed class GlobalFacadeLoggerCollection
 {
 }
 
+internal static class TestCopilot
+{
+    public static string CreateExecutable()
+    {
+        var path = Path.Combine(Directory.CreateTempSubdirectory("caf-copilot-exe-").FullName, "copilot.exe");
+        File.WriteAllBytes(path, []);
+        return path;
+    }
+
+    public static IGitHubCopilotSettingsSource SettingsFor(string executable)
+    {
+        return new FixedGitHubCopilotSettingsSource(executable);
+    }
+
+    public static GitHubCopilotDriver CreateDriver(IProcessRunner runner, Func<string>? allocateSessionId = null)
+    {
+        return new GitHubCopilotDriver(runner, SettingsFor(CreateExecutable()), allocateSessionId);
+    }
+}
+
+internal sealed class FixedGitHubCopilotSettingsSource(string executable) : IGitHubCopilotSettingsSource
+{
+    public GitHubCopilotSettings Load()
+    {
+        return new GitHubCopilotSettings(executable);
+    }
+}
+
 [Collection("global-facade-logger")]
 public class AgentFacadeTests
 {
@@ -393,7 +421,8 @@ public class AgentFacadeTests
             new AgentRunRequest(AgentFacade.GitHubCopilotAgent, "hello", Path.GetTempPath(), null, null),
             onStdoutLine: null,
             CancellationToken.None);
-        Assert.Equal("copilot", runner.LastRequest!.FileName);
+        Assert.True(Path.IsPathFullyQualified(runner.LastRequest!.FileName));
+        Assert.True(File.Exists(runner.LastRequest.FileName));
         Assert.Equal(AgentFacade.GitHubCopilotAgent, result.Agent);
         Assert.Equal("ok", result.OutputText);
         Assert.False(string.IsNullOrWhiteSpace(result.RunId));
@@ -472,7 +501,7 @@ public class AgentFacadeTests
         runner = new RecordingProcessRunner();
         factory = TestRunLogs.CreateFactory();
         return new AgentFacade(
-            new GitHubCopilotDriver(runner),
+            TestCopilot.CreateDriver(runner),
             new GrokBuildDriver(runner),
             new CursorCliDriver(runner),
             new CodexCliDriver(runner),
@@ -1709,8 +1738,9 @@ public class GitHubCopilotDriverTests
                 """{"type":"assistant.message","data":{"content":"ok"}}""",
                 ""),
         };
+        var executable = TestCopilot.CreateExecutable();
         await using var log = TestRunLogs.CreateLog();
-        await new GitHubCopilotDriver(runner).RunAsync(
+        await new GitHubCopilotDriver(runner, TestCopilot.SettingsFor(executable)).RunAsync(
             new AgentRunRequest(
                 AgentFacade.GitHubCopilotAgent,
                 "issue #25 を調査してください。",
@@ -1729,7 +1759,7 @@ public class GitHubCopilotDriverTests
                 ["github-copilot"]),
                 prompt!);
         Assert.Contains('\n', prompt!);
-        Assert.Equal("copilot", runner.LastRequest.FileName);
+        Assert.Equal(executable, runner.LastRequest.FileName);
         Assert.DoesNotContain("--prompt", runner.LastRequest.Arguments);
         Assert.Equal(prompt, runner.LastRequest.StandardInputText);
     }
@@ -1954,7 +1984,7 @@ public class GitHubCopilotDriverTests
                 ""),
         };
         await using var log = TestRunLogs.CreateLog();
-        var result = await new GitHubCopilotDriver(runner).RunAsync(
+        var result = await TestCopilot.CreateDriver(runner).RunAsync(
             new AgentRunRequest(AgentFacade.GitHubCopilotAgent, "go", Path.GetTempPath(), null, null),
             log,
             onStdoutLine: null,
@@ -1969,10 +1999,92 @@ public class GitHubCopilotDriverTests
             StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task ConfiguredExecutableIsLaunchedWithoutPathLookup()
+    {
+        var executable = TestCopilot.CreateExecutable();
+        var runner = new RecordingProcessRunner
+        {
+            Result = new ProcessRunResult(0, """{"type":"assistant.message","data":{"content":"ok"}}""", ""),
+        };
+        await using var log = TestRunLogs.CreateLog();
+        await new GitHubCopilotDriver(runner, TestCopilot.SettingsFor(executable)).RunAsync(
+            new AgentRunRequest(AgentFacade.GitHubCopilotAgent, "go", Path.GetTempPath(), null, null),
+            log,
+            onStdoutLine: null,
+            CancellationToken.None);
+        Assert.Equal(executable, runner.LastRequest!.FileName);
+        Assert.Equal(1, runner.CallCount);
+    }
+
+    [Fact]
+    public async Task InvalidExecutableFailsBeforeLaunch()
+    {
+        var runner = new RecordingProcessRunner();
+        await using var log = TestRunLogs.CreateLog();
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => new GitHubCopilotDriver(
+            runner,
+            TestCopilot.SettingsFor(Path.Combine(Path.GetTempPath(), "missing-copilot.exe"))).RunAsync(
+            new AgentRunRequest(AgentFacade.GitHubCopilotAgent, "go", Path.GetTempPath(), null, null),
+            log,
+            onStdoutLine: null,
+            CancellationToken.None));
+        Assert.Equal("config_invalid", CliJson.CreateFailure(ex).Kind);
+        Assert.Equal(0, runner.CallCount);
+    }
+
+    [Fact]
+    public void FileSettingsReadFullyQualifiedExecutable()
+    {
+        var executable = TestCopilot.CreateExecutable();
+        var path = Path.Combine(Directory.CreateTempSubdirectory("caf-copilot-cfg-").FullName, "config.json");
+        File.WriteAllText(path, JsonSerializer.Serialize(new Dictionary<string, Dictionary<string, string>>
+        {
+            ["githubCopilot"] = new Dictionary<string, string> { ["executable"] = executable },
+        }));
+        Assert.Equal(executable, new FileGitHubCopilotSettingsSource(path).Load().Executable);
+    }
+
+    [Fact]
+    public void FileSettingsRejectMissingExecutableFile()
+    {
+        var missing = Path.Combine(Directory.CreateTempSubdirectory("caf-copilot-missing-").FullName, "copilot.exe");
+        var path = Path.Combine(Directory.CreateTempSubdirectory("caf-copilot-cfg-").FullName, "config.json");
+        File.WriteAllText(path, JsonSerializer.Serialize(new Dictionary<string, Dictionary<string, string>>
+        {
+            ["githubCopilot"] = new Dictionary<string, string> { ["executable"] = missing },
+        }));
+        var ex = Assert.Throws<InvalidDataException>(() => new FileGitHubCopilotSettingsSource(path).Load());
+        Assert.Contains("was not found", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("""{"runLogViewer":{"enabled":true}}""")]
+    [InlineData("""{"githubCopilot":{}}""")]
+    [InlineData("""{"githubCopilot":{"executable":"copilot.exe"}}""")]
+    [InlineData("""{"githubCopilot":{"executable":""}}""")]
+    [InlineData("""{"githubCopilot":"copilot.exe"}""")]
+    [InlineData("""{"githubCopilot":{"executable":1}}""")]
+    [InlineData("not-json")]
+    public void FileSettingsRejectMissingOrRelativeExecutable(string json)
+    {
+        var path = Path.Combine(Directory.CreateTempSubdirectory("caf-copilot-cfg-").FullName, "config.json");
+        File.WriteAllText(path, json);
+        Assert.Throws<InvalidDataException>(() => new FileGitHubCopilotSettingsSource(path).Load());
+    }
+
+    [Fact]
+    public void MissingSettingsFileFails()
+    {
+        var path = Path.Combine(Directory.CreateTempSubdirectory("caf-copilot-cfg-").FullName, "config.json");
+        var ex = Assert.Throws<InvalidDataException>(() => new FileGitHubCopilotSettingsSource(path).Load());
+        Assert.Contains("was not found", ex.Message, StringComparison.Ordinal);
+    }
+
     private static async Task<AgentRunResult> RunAsync(RecordingProcessRunner runner)
     {
         await using var log = TestRunLogs.CreateLog();
-        return await new GitHubCopilotDriver(runner).RunAsync(
+        return await TestCopilot.CreateDriver(runner).RunAsync(
             new AgentRunRequest(AgentFacade.GitHubCopilotAgent, "go", Path.GetTempPath(), null, null),
             log,
             onStdoutLine: null,
@@ -4852,7 +4964,7 @@ public class AgentRunLogTests
                 ""),
         };
         await using var log = TestRunLogs.CreateLog();
-        var result = await new GitHubCopilotDriver(runner).RunAsync(
+        var result = await TestCopilot.CreateDriver(runner).RunAsync(
             new AgentRunRequest(
                 AgentFacade.GitHubCopilotAgent,
                 "do work",
@@ -4958,7 +5070,7 @@ public class AgentRunLogTests
                 ""),
         };
         await using var copilotLog = TestRunLogs.CreateLog();
-        var copilot = await new GitHubCopilotDriver(copilotRunner).RunAsync(
+        var copilot = await TestCopilot.CreateDriver(copilotRunner).RunAsync(
             new AgentRunRequest(AgentFacade.GitHubCopilotAgent, "go", Path.GetTempPath(), null, null),
             copilotLog,
             onStdoutLine: null,
@@ -6976,6 +7088,7 @@ internal sealed class McpHttpTestHost
                 Port = 0,
                 ProcessRunner = runner,
                 RunLogFactory = factory,
+                GitHubCopilotSettings = TestCopilot.SettingsFor(TestCopilot.CreateExecutable()),
                 JobStoreDirectory = Directory.CreateTempSubdirectory("caf-jobs-").FullName,
                 ServerLogDirectory = serverLogDirectory,
             });
@@ -7809,7 +7922,7 @@ public class RunLogViewerTests
     private static AgentJobService CreateService(IRunLogViewerLauncher launcher, RecordingProcessRunner runner)
     {
         var facade = new AgentFacade(
-            new GitHubCopilotDriver(runner),
+            TestCopilot.CreateDriver(runner),
             new GrokBuildDriver(runner),
             new CursorCliDriver(runner),
             new CodexCliDriver(runner),
@@ -8358,7 +8471,7 @@ public class AgentCliTests
     {
         runner = new RecordingProcessRunner();
         return new AgentFacade(
-            new GitHubCopilotDriver(runner),
+            TestCopilot.CreateDriver(runner),
             new GrokBuildDriver(runner),
             new CursorCliDriver(runner),
             new CodexCliDriver(runner),
@@ -8791,6 +8904,7 @@ public class AgentCliProcessTests
             start.ArgumentList.Add(argument);
         }
 
+        WriteCopilotConfig(home, tools);
         start.Environment["PATH"] = tools.FakeBin + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH");
         start.Environment["USERPROFILE"] = home;
         start.Environment["FAKE_AGENT_CAPTURE"] = capture;
@@ -8800,6 +8914,26 @@ public class AgentCliProcessTests
         }
 
         return Process.Start(start) ?? throw new InvalidOperationException("Failed to start the CLI.");
+    }
+
+    private static void WriteCopilotConfig(string home, PublishedTools tools)
+    {
+        // 診断ログを作れない試験は USERPROFILE をファイルにする。設定は書けないので CLI の失敗に任せる。
+        if (!Directory.Exists(home))
+        {
+            return;
+        }
+
+        var copilotDirectory = tools.FakeBin.Split(Path.PathSeparator)[0];
+        var executable = Path.Combine(copilotDirectory, OperatingSystem.IsWindows() ? "copilot.exe" : "copilot");
+        var directory = Path.Combine(home, ".codex-agent-facade");
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(
+            Path.Combine(directory, FacadeUserConfig.FileName),
+            JsonSerializer.Serialize(new Dictionary<string, Dictionary<string, string>>
+            {
+                ["githubCopilot"] = new Dictionary<string, string> { ["executable"] = executable },
+            }));
     }
 
     private static async Task<int> WaitForPidAsync(string capture, Process process)

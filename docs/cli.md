@@ -130,7 +130,7 @@ CLIは `%USERPROFILE%\.codex-agent-facade\jobs\` を読み書きしない。し�
 
 CLIは呼び出し側の環境変数とWindowsセッションを継承する。interactive desktopで動く通常アプリから起動すれば、子agentもそのユーザーセッションで動く。session 0やWindows Serviceからは起動しない。Facadeはセッションを作らない。
 
-認証tokenをJSONフィールドとしては受け取らない。GitHub Copilot CLIが `COPILOT_GITHUB_TOKEN` を見る場合、呼び出し側がCLIプロセスの環境変数として渡せば子へ継承される。FacadeのDriverはその変数を追加しない。各CLIの既存ログインも、PATH上の実行ファイルからそのまま使う。
+認証tokenをJSONフィールドとしては受け取らない。GitHub Copilot CLIが `COPILOT_GITHUB_TOKEN` を見る場合、呼び出し側がCLIプロセスの環境変数として渡せば子へ継承される。FacadeのDriverはその変数を追加しない。GitHub Copilot の実行ファイルは `%USERPROFILE%\.codex-agent-facade\config.json` の `githubCopilot.executable` だけを使う。PATH は探さず、未設定・相対パス・ファイル不在は `config_invalid` で起動前に失敗する。Grok Build、Cursor、Codex、Antigravity の既存ログインは、PATH上の実行ファイルからそのまま使う。
 
 ## 既存MCP経路
 

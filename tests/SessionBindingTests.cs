@@ -737,7 +737,7 @@ public class SessionBindingTests
             _directory = Directory.CreateTempSubdirectory("caf-bind-").FullName;
             Runner = new RecordingProcessRunner();
             Facade = new AgentFacade(
-                new GitHubCopilotDriver(Runner, allocateSessionId),
+                TestCopilot.CreateDriver(Runner, allocateSessionId),
                 new GrokBuildDriver(Runner, TimeProvider.System, new ThrowingGrokLogReader(), allocateSessionId: allocateSessionId),
                 new CursorCliDriver(Runner),
                 new CodexCliDriver(Runner),
@@ -945,7 +945,7 @@ public class LocalSessionRecoveryTests
                 },
             };
             var facade = new AgentFacade(
-                new GitHubCopilotDriver(new RecordingProcessRunner()),
+                TestCopilot.CreateDriver(new RecordingProcessRunner()),
                 new GrokBuildDriver(new RecordingProcessRunner(), TimeProvider.System, new ThrowingGrokLogReader(), factory),
                 new CursorCliDriver(new RecordingProcessRunner()),
                 new CodexCliDriver(new RecordingProcessRunner()),
@@ -1442,7 +1442,7 @@ public class LocalSessionRecoveryTests
 
             // 2) 失敗したローカル実行で events.jsonl が欠落している場合、FinalizeLocalRun が run_log_missing を記録する。
             var missingFacade = new AgentFacade(
-                new GitHubCopilotDriver(new RecordingProcessRunner { Result = new ProcessRunResult(1, "", "boom") }),
+                TestCopilot.CreateDriver(new RecordingProcessRunner { Result = new ProcessRunResult(1, "", "boom") }),
                 new GrokBuildDriver(new RecordingProcessRunner(), TimeProvider.System, new ThrowingGrokLogReader()),
                 new CursorCliDriver(new RecordingProcessRunner()),
                 new CodexCliDriver(new RecordingProcessRunner { Result = new ProcessRunResult(1, "", "boom") }),
@@ -1535,7 +1535,7 @@ public class LocalSessionRecoveryTests
         Func<string>? allocateSessionId = null)
     {
         return new AgentFacade(
-            new GitHubCopilotDriver(runner, allocateSessionId),
+            TestCopilot.CreateDriver(runner, allocateSessionId),
             new GrokBuildDriver(runner, TimeProvider.System, new ThrowingGrokLogReader(), allocateSessionId: allocateSessionId),
             new CursorCliDriver(runner),
             new CodexCliDriver(runner),
