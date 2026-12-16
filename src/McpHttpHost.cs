@@ -35,6 +35,11 @@ public sealed class McpHttpHostOptions
     /// 未指定時は viewer を起動しない。テストや PoC がユーザー設定の Terminal を開かないようにする。
     /// </summary>
     public IRunLogViewerLauncher? RunLogViewerLauncher { get; init; }
+
+    /// <summary>
+    /// 未指定時はユーザー領域の config.json を起動ごとに読む。
+    /// </summary>
+    public IGitHubCopilotSettingsSource? GitHubCopilotSettings { get; init; }
 }
 
 /// <summary>
@@ -110,6 +115,11 @@ public static class McpHttpHost
         builder.Services.AddSingleton(options);
         builder.Services.AddSingleton<IProcessRunner>(options.ProcessRunner ?? new ProcessRunner());
         builder.Services.AddSingleton<IAgentRunLogFactory>(options.RunLogFactory ?? new AgentRunLogFactory());
+        if (options.GitHubCopilotSettings is not null)
+        {
+            builder.Services.AddSingleton(options.GitHubCopilotSettings);
+        }
+
         builder.Services.AddSingleton<GitHubCopilotDriver>();
         builder.Services.AddSingleton<GrokBuildDriver>();
         builder.Services.AddSingleton<CursorCliDriver>();

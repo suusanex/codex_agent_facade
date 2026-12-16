@@ -7,7 +7,7 @@ Facade 自身は planner や orchestrator にならない薄い execution transp
 ## 必要環境
 
 - .NET 11 SDK（Preview 可）。`#:include` で複数ファイルをコンパイルする
-- PATH 上で利用するCLI: `copilot`（GitHub Copilot CLI）、`grok`（Grok Build CLI）、`cursor-agent`（Cursor CLI）、`codex`（Codex CLI）、`agy`（Antigravity CLI）。Jules は CLI を起動せず、MCP job host の環境変数 `JULES_API_KEY` を使う。利用する agent の CLI または API だけ必要
+- PATH 上で利用するCLI: `grok`（Grok Build CLI）、`cursor-agent`（Cursor CLI）、`codex`（Codex CLI）、`agy`（Antigravity CLI）。GitHub Copilot CLI は PATH を探さず、`config.json` の `githubCopilot.executable` に書いた絶対パスだけを起動する。Jules は CLI を起動せず、MCP job host の環境変数 `JULES_API_KEY` を使う。利用する agent の CLI または API だけ必要
 - Windows で Cursor CLI を使う場合は PowerShell 7（`pwsh.exe`）を PATH 上に配置する。Facade の `.ps1` 起動経路は PowerShell 7 を使用する
 - 実作業には各 CLI へのログインが必要
 
@@ -285,6 +285,20 @@ agent job の開始時に、その job の `{jobId}.log` を Windows Terminal �
 
 `runId` は `jobId` と同じ値である。パスは completed の `result` に含まれる。heartbeat は 15 秒間隔で、経過時間・process 生存・最後の外部出力からの経過を記録する。出力が無いこととハングは同義ではない。認証情報・credential・token は書き込み前に `[REDACTED]` へ置換する。起動時には PATH 解決後の実行ファイル、wrapper 種別、host / wrapper switch と論理引数を記録する。
 
+## GitHub Copilot CLI の実行ファイル
+
+GitHub Copilot は PATH 上の `copilot` を探さない。VS Code の launcher や WinGet のリンクより先に別の `copilot` が解決される環境でも、設定した本体だけを起動する。パスは run log viewer と同じ `%USERPROFILE%\.codex-agent-facade\config.json` に書く。
+
+```json
+{
+  "githubCopilot": {
+    "executable": "C:\\Users\\example\\AppData\\Local\\GitHubCopilotCLI\\copilot.exe"
+  }
+}
+```
+
+`executable` は絶対パスで、そのファイルが存在するときだけ起動する。ファイルが無い、`githubCopilot` や `executable` が無い、相対パス、JSON が壊れている場合は、CLI を起動せず job を `failed`（`failure.kind=config_invalid`）にする。PATH へのフォールバックはしない。Copilot 起動ごとに読むので、Facade の再起動は不要。CLI（`CodexAgentFacadeCli.exe`）も同じ `config.json` を読む。
+
 ## Grok Build の background wait 上限
 
 Grok Build はターン終了後も background task の完了を待ち、上限（Grok 既定 600 秒）を超えると exit code 1 で終了する。上限は run log viewer と同じ `%USERPROFILE%\.codex-agent-facade\config.json` で変えられる。
@@ -395,7 +409,7 @@ ID が確定した run は、`<runId>.events.jsonl` に `source=facade` / `type=
 
 GitHub Copilotは指定時に `--reasoning-effort <token>`、Grok Buildの通常実行は `--reasoning-effort <token>`、Codexは `codex exec [resume] --json -c model_reasoning_effort="<token>" -c service_tier="priority|default"` を使う。`run_mode=plan` の Grok Build は headless の `-p` を使わない。`grok agent stdio` で native plan mode を指定し、`_x.ai/exit_plan_mode` または `x.ai/exit_plan_mode` の `planContent` を受け取ったあと、その reverse request には答えずに id のない `session/cancel` notification を送る。Grok Build 1.0.70 は同じ prompt を `stopReason=cancelled` で終える。`outcome` が `abandoned` の応答は Plan Mode を外したあと default mode で同じ prompt を続けるため使わない。呼び出し側向けの公開成果物として `<working_directory>/.codex-agent-facade/plans/<sessionId>.md` に保存し、同じ session の改訂が成功するたびに上書きする。改訂時に Grok が読む正本は Grok session 内の plan であり、workspace 上のファイルを直接編集しても次回の Plan には反映されない。リポジトリ上の別パスを書き換える作業は Plan の継続ではなく、通常実行でそのパスを入力に指定する。model と reasoning_effort は `session/set_config_option` の文字列値で適用し、currentValue が要求と違えば `option_not_applied` で失敗する。プラン本文を得られない場合は成功にせず、既存ファイルを空で上書きしない。Codexへのpromptはstdinから渡し、resumeでもworking directoryはprocess cwdで指定する。resume時にCLIが返したsession IDと要求したIDが異なる場合は `session_mismatch` で失敗し、新規sessionの成功へfallbackしない。未指定のoptionはCLIへ渡さない。Codex CLIを含む実推論で `fast=true` の有効性や提供tierはこの変更では実測していない。`fast=false` のCLI設定値はテストとCodex CLI初期化ログで確認するが、backendが実際に提供したtierの証明ではない。Fast tierはモデル/プランごとに料金・利用条件が異なりうるため、指定モデルのprovider表示を確認する。
 
-`--allow-all` / `--always-approve` / `--force` は `auto_approve=true` のときだけ付ける。Copilot は全OSで PATH 上の `copilot` を選び、`--prompt` は使わず、Skill付き完全promptをUTF-8 stdinへ渡す。GitHub公式の [programmatic usage](https://docs.github.com/en/copilot/how-tos/copilot-cli/automate-copilot-cli/run-cli-programmatically) に従う。Windowsの`copilot.CMD`は汎用cmd経路でstdin handleをchildへ継承し、PATH上で`copilot.exe`が先に解決される環境では通常のnative経路を使う。npm shim内容やnpm loaderの解析は行わない。Cursor は PATH 上の `cursor-agent` を使う。同梱の `agent` は Grok Build の `agent` と衝突するため使わない。Windows では公式の `cursor-agent.ps1` を `pwsh -File` で起動する。`cursor-agent.cmd` は cmd が CR/LF を引数へ渡せないため使わない。
+`--allow-all` / `--always-approve` / `--force` は `auto_approve=true` のときだけ付ける。Copilot は PATH を探さず、`githubCopilot.executable` の絶対パスを起動する。`--prompt` は使わず、Skill付き完全promptをUTF-8 stdinへ渡す。GitHub公式の [programmatic usage](https://docs.github.com/en/copilot/how-tos/copilot-cli/automate-copilot-cli/run-cli-programmatically) に従う。実行ファイルが `.cmd` / `.bat` なら汎用cmd経路でstdin handleをchildへ継承する。npm shim内容やnpm loaderの解析は行わない。Cursor は PATH 上の `cursor-agent` を使う。同梱の `agent` は Grok Build の `agent` と衝突するため使わない。Windows では公式の `cursor-agent.ps1` を `pwsh -File` で起動する。`cursor-agent.cmd` は cmd が CR/LF を引数へ渡せないため使わない。
 
 Skill 変換は共通化しない。Copilot は `Use the /name skill.`、Grok は `/name` 行。Cursor は Codex / `.codex/skills` を native discovery するため、`skills` 配列を prompt へ変換しない。Codexもこのfieldをpromptへ変換しない。Cursorではpromptに `/skill-name` と書けばheadlessでもinvokeできる。詳細は `docs/poc-observations.md`。
 

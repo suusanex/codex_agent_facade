@@ -589,7 +589,7 @@ public class GrokPlanSessionTests
     private static AgentFacade Facade(RecordingProcessRunner runner, ScriptedGrokAcpFactory factory)
     {
         return new AgentFacade(
-            new GitHubCopilotDriver(runner),
+            TestCopilot.CreateDriver(runner),
             new GrokBuildDriver(runner, TimeProvider.System, FileGrokUnifiedLogReader.CreateDefault(), factory),
             new CursorCliDriver(runner),
             new CodexCliDriver(runner),

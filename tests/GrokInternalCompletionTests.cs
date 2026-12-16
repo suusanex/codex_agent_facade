@@ -2578,7 +2578,7 @@ internal sealed class GrokRescueHarness : IDisposable
     public AgentFacade CreateFacade()
     {
         return new AgentFacade(
-            new GitHubCopilotDriver(Runner),
+            TestCopilot.CreateDriver(Runner),
             Driver,
             new CursorCliDriver(Runner),
             new CodexCliDriver(Runner),

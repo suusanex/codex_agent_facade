@@ -2,18 +2,133 @@ using System.Text;
 using System.Text.Json;
 
 /// <summary>
+/// config.json の githubCopilot 節。実行ファイルは絶対パスだけを受け付ける。
+/// </summary>
+public sealed record GitHubCopilotSettings(string Executable);
+
+public interface IGitHubCopilotSettingsSource
+{
+    /// <summary>
+    /// 設定を読む。未設定、相対パス、実行ファイル不在、読取失敗は例外にする。
+    /// </summary>
+    GitHubCopilotSettings Load();
+}
+
+/// <summary>
+/// ユーザー領域の config.json から githubCopilot.executable を起動ごとに読む。
+/// PATH 探索へは戻さない。
+/// </summary>
+public sealed class FileGitHubCopilotSettingsSource : IGitHubCopilotSettingsSource
+{
+    private readonly string _path;
+
+    public FileGitHubCopilotSettingsSource(string path)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        _path = path;
+    }
+
+    public GitHubCopilotSettings Load()
+    {
+        string text;
+        try
+        {
+            using var stream = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var reader = new StreamReader(stream);
+            text = reader.ReadToEnd();
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            throw new InvalidDataException($"Facade config was not found. path={_path}", ex);
+        }
+
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(text);
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException($"Facade config is not valid JSON. path={_path}", ex);
+        }
+
+        using (document)
+        {
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                throw new InvalidDataException($"Facade config root must be an object. path={_path}");
+            }
+
+            if (!root.TryGetProperty("githubCopilot", out var section))
+            {
+                throw new InvalidDataException($"githubCopilot is required. path={_path}");
+            }
+
+            if (section.ValueKind != JsonValueKind.Object)
+            {
+                throw new InvalidDataException($"githubCopilot must be an object. path={_path}");
+            }
+
+            if (!section.TryGetProperty("executable", out var executableElement))
+            {
+                throw new InvalidDataException($"githubCopilot.executable is required. path={_path}");
+            }
+
+            if (executableElement.ValueKind != JsonValueKind.String)
+            {
+                throw new InvalidDataException($"githubCopilot.executable must be a string. path={_path}");
+            }
+
+            var executable = executableElement.GetString();
+            return new GitHubCopilotSettings(RequireExecutable(executable, _path));
+        }
+    }
+
+    internal static string RequireExecutable(string? executable, string? configPath)
+    {
+        if (string.IsNullOrWhiteSpace(executable) || !Path.IsPathFullyQualified(executable))
+        {
+            throw new InvalidDataException(
+                "githubCopilot.executable must be a fully qualified path."
+                + (configPath is null ? string.Empty : $" path={configPath}"));
+        }
+
+        if (!File.Exists(executable))
+        {
+            throw new InvalidDataException(
+                $"githubCopilot.executable was not found. executable={executable}"
+                + (configPath is null ? string.Empty : $" path={configPath}"));
+        }
+
+        return executable;
+    }
+}
+
+/// <summary>
 /// GitHub Copilot CLI の non-interactive 経路へ変換する Driver。
 /// </summary>
 public sealed class GitHubCopilotDriver
 {
     internal static readonly string[] SupportedReasoningEfforts = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
     private readonly IProcessRunner _processRunner;
+    private readonly IGitHubCopilotSettingsSource _settings;
     private readonly Func<string> _allocateSessionId;
 
     public GitHubCopilotDriver(IProcessRunner processRunner, Func<string>? allocateSessionId = null)
+        : this(processRunner, new FileGitHubCopilotSettingsSource(FacadeUserConfig.GetDefaultPath()), allocateSessionId)
+    {
+    }
+
+    public GitHubCopilotDriver(
+        IProcessRunner processRunner,
+        IGitHubCopilotSettingsSource settings,
+        Func<string>? allocateSessionId = null)
     {
         ArgumentNullException.ThrowIfNull(processRunner);
+        ArgumentNullException.ThrowIfNull(settings);
         _processRunner = processRunner;
+        _settings = settings;
         _allocateSessionId = allocateSessionId ?? (() => Guid.NewGuid().ToString("D"));
     }
 
@@ -23,6 +138,7 @@ public sealed class GitHubCopilotDriver
         Action<string>? onStdoutLine,
         CancellationToken cancellationToken)
     {
+        var executable = LoadExecutable();
         var resume = !string.IsNullOrWhiteSpace(request.SessionId);
         var sessionId = resume ? request.SessionId! : AllocateSessionId();
         var arguments = BuildArguments(request, resume ? null : sessionId);
@@ -35,7 +151,7 @@ public sealed class GitHubCopilotDriver
             AutoApprove: request.AutoApprove,
             Skills: request.Skills,
             Prompt: prompt,
-            FileName: "copilot",
+            FileName: executable,
             Arguments: arguments,
             Model: request.Model,
             ReasoningEffort: request.ReasoningEffort,
@@ -47,7 +163,7 @@ public sealed class GitHubCopilotDriver
         {
             processResult = await _processRunner.RunAsync(
                 new ProcessRunRequest(
-                    FileName: "copilot",
+                    FileName: executable,
                     Arguments: arguments,
                     WorkingDirectory: request.WorkingDirectory,
                     StandardInputText: prompt,
@@ -148,6 +264,21 @@ public sealed class GitHubCopilotDriver
         }
 
         return arguments;
+    }
+
+    private string LoadExecutable()
+    {
+        try
+        {
+            return FileGitHubCopilotSettingsSource.RequireExecutable(_settings.Load().Executable, configPath: null);
+        }
+        catch (Exception ex)
+        {
+            var failure = new InvalidOperationException("Failed to load GitHub Copilot settings from the facade config.", ex);
+            CliJson.MarkFailure(failure, "config_invalid", "Facade config for github-copilot is invalid: " + ex.Message);
+            CliJson.TraceException(failure);
+            throw failure;
+        }
     }
 
     private string AllocateSessionId()

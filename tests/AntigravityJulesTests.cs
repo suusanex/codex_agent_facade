@@ -1834,7 +1834,7 @@ public sealed class AntigravityJulesTests
     private static AgentFacade Facade(RecordingProcessRunner runner, JulesHttpScript http, FakeGitWorktree git, Func<string?>? apiKey = null)
     {
         return new AgentFacade(
-            new GitHubCopilotDriver(runner),
+            TestCopilot.CreateDriver(runner),
             new GrokBuildDriver(runner),
             new CursorCliDriver(runner),
             new CodexCliDriver(runner),
