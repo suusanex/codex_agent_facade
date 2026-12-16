@@ -120,7 +120,19 @@ public sealed class GitHubCopilotDriver
     {
     }
 
-    public GitHubCopilotDriver(
+    /// <summary>
+    /// 設定ソース付きの Driver を作る。公開コンストラクタの第2引数は session 割当のままにし、
+    /// null リテラルが設定ソースと曖昧にならないようにする。
+    /// </summary>
+    public static GitHubCopilotDriver Create(
+        IProcessRunner processRunner,
+        IGitHubCopilotSettingsSource settings,
+        Func<string>? allocateSessionId = null)
+    {
+        return new GitHubCopilotDriver(processRunner, settings, allocateSessionId);
+    }
+
+    private GitHubCopilotDriver(
         IProcessRunner processRunner,
         IGitHubCopilotSettingsSource settings,
         Func<string>? allocateSessionId = null)

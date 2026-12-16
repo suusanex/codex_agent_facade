@@ -117,10 +117,15 @@ public static class McpHttpHost
         builder.Services.AddSingleton<IAgentRunLogFactory>(options.RunLogFactory ?? new AgentRunLogFactory());
         if (options.GitHubCopilotSettings is not null)
         {
-            builder.Services.AddSingleton(options.GitHubCopilotSettings);
+            var settings = options.GitHubCopilotSettings;
+            builder.Services.AddSingleton(sp => GitHubCopilotDriver.Create(
+                sp.GetRequiredService<IProcessRunner>(),
+                settings));
         }
-
-        builder.Services.AddSingleton<GitHubCopilotDriver>();
+        else
+        {
+            builder.Services.AddSingleton<GitHubCopilotDriver>();
+        }
         builder.Services.AddSingleton<GrokBuildDriver>();
         builder.Services.AddSingleton<CursorCliDriver>();
         builder.Services.AddSingleton<CodexCliDriver>();

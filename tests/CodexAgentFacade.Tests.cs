@@ -337,7 +337,7 @@ internal static class TestCopilot
 
     public static GitHubCopilotDriver CreateDriver(IProcessRunner runner, Func<string>? allocateSessionId = null)
     {
-        return new GitHubCopilotDriver(runner, SettingsFor(CreateExecutable()), allocateSessionId);
+        return GitHubCopilotDriver.Create(runner, SettingsFor(CreateExecutable()), allocateSessionId);
     }
 }
 
@@ -1740,7 +1740,7 @@ public class GitHubCopilotDriverTests
         };
         var executable = TestCopilot.CreateExecutable();
         await using var log = TestRunLogs.CreateLog();
-        await new GitHubCopilotDriver(runner, TestCopilot.SettingsFor(executable)).RunAsync(
+        await GitHubCopilotDriver.Create(runner, TestCopilot.SettingsFor(executable)).RunAsync(
             new AgentRunRequest(
                 AgentFacade.GitHubCopilotAgent,
                 "issue #25 を調査してください。",
@@ -2000,6 +2000,13 @@ public class GitHubCopilotDriverTests
     }
 
     [Fact]
+    public void NullSessionAllocatorIsNotAnAmbiguousConstructorCall()
+    {
+        var driver = new GitHubCopilotDriver(new RecordingProcessRunner(), null);
+        Assert.NotNull(driver);
+    }
+
+    [Fact]
     public async Task ConfiguredExecutableIsLaunchedWithoutPathLookup()
     {
         var executable = TestCopilot.CreateExecutable();
@@ -2008,7 +2015,7 @@ public class GitHubCopilotDriverTests
             Result = new ProcessRunResult(0, """{"type":"assistant.message","data":{"content":"ok"}}""", ""),
         };
         await using var log = TestRunLogs.CreateLog();
-        await new GitHubCopilotDriver(runner, TestCopilot.SettingsFor(executable)).RunAsync(
+        await GitHubCopilotDriver.Create(runner, TestCopilot.SettingsFor(executable)).RunAsync(
             new AgentRunRequest(AgentFacade.GitHubCopilotAgent, "go", Path.GetTempPath(), null, null),
             log,
             onStdoutLine: null,
@@ -2022,7 +2029,7 @@ public class GitHubCopilotDriverTests
     {
         var runner = new RecordingProcessRunner();
         await using var log = TestRunLogs.CreateLog();
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => new GitHubCopilotDriver(
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => GitHubCopilotDriver.Create(
             runner,
             TestCopilot.SettingsFor(Path.Combine(Path.GetTempPath(), "missing-copilot.exe"))).RunAsync(
             new AgentRunRequest(AgentFacade.GitHubCopilotAgent, "go", Path.GetTempPath(), null, null),

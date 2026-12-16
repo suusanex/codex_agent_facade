@@ -97,7 +97,7 @@ static async Task<int> RunAsync(string[] args, string productDirectory, string d
     var processRunner = new ProcessRunner();
     var configPath = Path.Combine(productDirectory, FacadeUserConfig.FileName);
     var facade = new AgentFacade(
-        new GitHubCopilotDriver(processRunner, new FileGitHubCopilotSettingsSource(configPath)),
+        GitHubCopilotDriver.Create(processRunner, new FileGitHubCopilotSettingsSource(configPath)),
         new GrokBuildDriver(
             processRunner,
             new FileGrokBuildSettingsSource(configPath)),
