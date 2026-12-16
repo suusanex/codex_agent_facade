@@ -2,7 +2,7 @@
 
 この一覧は、relay SKILL の `facade-options` ブロック内 `model:` 行、および MCP `start_agent` の `model` 引数へ渡す **CLI 識別子** を記録する。Codex App / Cursor IDE / GitHub Copilot App など UI 上のモデル名とは文字列が一致しない場合がある。Facade は、Cursor で `reasoning_effort` または `fast` を指定したときを除き、識別子を変換せず指定時だけ各 CLI の `--model` へそのまま渡す。Cursor の選択規則は下の effort / fast 表を参照する。
 
-**スナップショット取得日:** 2026-11-23。各一覧は取得時の認証アカウント、プラン、接続設定に基づく。Jules に model 識別子は無い。
+**スナップショット取得日:** 2026-12-16。各一覧は取得時の認証アカウント、プラン、接続設定に基づく。Jules に model 識別子は無い。
 
 ## 使い方
 
@@ -18,10 +18,11 @@ MCP 直接呼び出し時は `start_agent` の `model` 引数へ同じ識別子�
 ## Cursor CLI
 
 - **CLI バージョン:** `2026.11.22-e9042b2`
+- **確認日:** 2026-12-16
 - **取得コマンド:** `cursor-agent models`
-- **件数:** 284
+- **件数:** 382
 
-`cursor-agent` の stream-json `init` イベントが返す `model` フィールドは UI 表示名である。例: 識別子 `composer-2.5-fast` に対し init では `Composer 2.5 Fast` が返る。
+`cursor-agent` の stream-json `init` イベントが返す `model` フィールドは UI 表示名である。例: 識別子 `composer-2.5-fast` に対し init では `Composer 2.5 Fast` が返る。取得時の表示名には `composer-2.5` だけ `(current)` が付いていた。表からはその実行時注釈を外している。
 
 | CLI 識別子 (`model:` / `--model`) | UI 表示名 |
 | --- | --- |
@@ -49,14 +50,14 @@ MCP 直接呼び出し時は `start_agent` の `model` 引数へ同じ識別子�
 | `claude-sonnet-5-thinking-high` | Claude Sonnet 5 1M Thinking |
 | `claude-sonnet-5-thinking-xhigh` | Claude Sonnet 5 1M Extra High Thinking |
 | `gpt-5.6-luna-high` | GPT-5.6 Luna 1M High |
-| `grok-4.7-low` | Grok 4.7  Low |
-| `grok-4.7-low-fast` | Grok 4.7  Low Fast |
-| `grok-4.7-medium` | Grok 4.7  Medium |
-| `grok-4.7-medium-fast` | Grok 4.7  Medium Fast |
-| `grok-4.7-high` | Grok 4.7  High |
-| `grok-4.7-high-fast` | Grok 4.7  High Fast |
-| `grok-4.7-xhigh` | Grok 4.7  Extra High |
-| `grok-4.7-xhigh-fast` | Grok 4.7  Extra High Fast |
+| `grok-4.7-low` | Grok 4.7 Low |
+| `grok-4.7-low-fast` | Grok 4.7 Low Fast |
+| `grok-4.7-medium` | Grok 4.7 Medium |
+| `grok-4.7-medium-fast` | Grok 4.7 Medium Fast |
+| `grok-4.7-high` | Grok 4.7 High |
+| `grok-4.7-high-fast` | Grok 4.7 High Fast |
+| `grok-4.7-xhigh` | Grok 4.7 Extra High |
+| `grok-4.7-xhigh-fast` | Grok 4.7 Extra High Fast |
 | `cursor-grok-4.6-low` | Grok 4.6 Low |
 | `cursor-grok-4.6-low-fast` | Grok 4.6 Low Fast |
 | `cursor-grok-4.6-medium` | Grok 4.6 Medium |
@@ -91,45 +92,61 @@ MCP 直接呼び出し時は `start_agent` の `model` 引数へ同じ識別子�
 | `claude-opus-5-thinking-max` | Claude Opus 5 1M Max Thinking |
 | `claude-opus-5-thinking-max-fast` | Claude Opus 5 1M Max Thinking Fast |
 | `claude-opus-4-8-low` | Claude Opus 4.8 1M Low |
-| `claude-opus-4-8-low-fast` | Claude Opus 4.8 1M Low Fast |
 | `claude-opus-4-8-medium` | Claude Opus 4.8 1M Medium |
-| `claude-opus-4-8-medium-fast` | Claude Opus 4.8 1M Medium Fast |
 | `claude-opus-4-8-high` | Claude Opus 4.8 1M |
-| `claude-opus-4-8-high-fast` | Claude Opus 4.8 1M Fast |
 | `claude-opus-4-8-xhigh` | Claude Opus 4.8 1M Extra High |
-| `claude-opus-4-8-xhigh-fast` | Claude Opus 4.8 1M Extra High Fast |
 | `claude-opus-4-8-max` | Claude Opus 4.8 1M Max |
-| `claude-opus-4-8-max-fast` | Claude Opus 4.8 1M Max Fast |
 | `claude-opus-4-8-thinking-low` | Claude Opus 4.8 1M Low Thinking |
-| `claude-opus-4-8-thinking-low-fast` | Claude Opus 4.8 1M Low Thinking Fast |
 | `claude-opus-4-8-thinking-medium` | Claude Opus 4.8 1M Medium Thinking |
-| `claude-opus-4-8-thinking-medium-fast` | Claude Opus 4.8 1M Medium Thinking Fast |
 | `claude-opus-4-8-thinking-high` | Claude Opus 4.8 1M Thinking |
-| `claude-opus-4-8-thinking-high-fast` | Claude Opus 4.8 1M Thinking Fast |
 | `claude-opus-4-8-thinking-xhigh` | Claude Opus 4.8 1M Extra High Thinking |
-| `claude-opus-4-8-thinking-xhigh-fast` | Claude Opus 4.8 1M Extra High Thinking Fast |
 | `claude-opus-4-8-thinking-max` | Claude Opus 4.8 1M Max Thinking |
-| `claude-opus-4-8-thinking-max-fast` | Claude Opus 4.8 1M Max Thinking Fast |
-| `gemini-4-neon-low` | Gemini 4 Neon  Low |
-| `gemini-4-neon-medium` | Gemini 4 Neon  Medium |
-| `gemini-4-neon-high` | Gemini 4 Neon  High |
-| `gemini-4-neon-xhigh` | Gemini 4 Neon  Extra High |
-| `gemini-4-carbon-low` | Gemini 4 Carbon  Low |
-| `gemini-4-carbon-medium` | Gemini 4 Carbon  Medium |
-| `gemini-4-carbon-high` | Gemini 4 Carbon  High |
-| `gemini-4-hydrogen-low` | Gemini 4 Hydrogen  Low |
-| `gemini-4-hydrogen-medium` | Gemini 4 Hydrogen  Medium |
-| `gemini-4-hydrogen-high` | Gemini 4 Hydrogen  High |
-| `gemini-4-hydrogen-xhigh` | Gemini 4 Hydrogen  Extra High |
-| `gemini-4-argon-low` | Gemini 4 Argon  Low |
-| `gemini-4-argon-medium` | Gemini 4 Argon  Medium |
-| `gemini-4-argon-high` | Gemini 4 Argon  High |
-| `muse-wonder-1.0-minimal` | Muse Wonder  Minimal |
-| `muse-wonder-1.0-low` | Muse Wonder  Low |
-| `muse-wonder-1.0-medium` | Muse Wonder  Medium |
-| `muse-wonder-1.0-high` | Muse Wonder  High |
-| `muse-wonder-1.0-xhigh` | Muse Wonder  Extra High |
-| `muse-wonder-1.0-max` | Muse Wonder  Max |
+| `gemini-4-neon-low` | Gemini 4 Neon Low |
+| `gemini-4-neon-medium` | Gemini 4 Neon Medium |
+| `gemini-4-neon-high` | Gemini 4 Neon High |
+| `gemini-4-neon-xhigh` | Gemini 4 Neon Extra High |
+| `gpt-6.2-sol-low` | GPT-6.2 Sol Low |
+| `gpt-6.2-sol-low-fast` | GPT-6.2 Sol Low Fast |
+| `gpt-6.2-sol-medium` | GPT-6.2 Sol Medium |
+| `gpt-6.2-sol-medium-fast` | GPT-6.2 Sol Medium Fast |
+| `gpt-6.2-sol-high` | GPT-6.2 Sol High |
+| `gpt-6.2-sol-high-fast` | GPT-6.2 Sol High Fast |
+| `gpt-6.2-sol-xhigh` | GPT-6.2 Sol Extra High |
+| `gpt-6.2-sol-xhigh-fast` | GPT-6.2 Sol Extra High Fast |
+| `gpt-6.2-sol-max` | GPT-6.2 Sol Max |
+| `gpt-6.2-sol-max-fast` | GPT-6.2 Sol Max Fast |
+| `gpt-6.1-sol-low` | GPT-6.1 Sol Low |
+| `gpt-6.1-sol-low-fast` | GPT-6.1 Sol Low Fast |
+| `gpt-6.1-sol-medium` | GPT-6.1 Sol Medium |
+| `gpt-6.1-sol-medium-fast` | GPT-6.1 Sol Medium Fast |
+| `gpt-6.1-sol-high` | GPT-6.1 Sol High |
+| `gpt-6.1-sol-high-fast` | GPT-6.1 Sol High Fast |
+| `gpt-6.1-sol-xhigh` | GPT-6.1 Sol Extra High |
+| `gpt-6.1-sol-xhigh-fast` | GPT-6.1 Sol Extra High Fast |
+| `gpt-6.1-sol-max` | GPT-6.1 Sol Max |
+| `gpt-6.1-sol-max-fast` | GPT-6.1 Sol Max Fast |
+| `gpt-6-sol-none` | GPT-6 Sol None |
+| `gpt-6-sol-none-fast` | GPT-6 Sol None Fast |
+| `gpt-6-sol-low` | GPT-6 Sol Low |
+| `gpt-6-sol-low-fast` | GPT-6 Sol Low Fast |
+| `gpt-6-sol-medium` | GPT-6 Sol Medium |
+| `gpt-6-sol-medium-fast` | GPT-6 Sol Medium Fast |
+| `gpt-6-sol-high` | GPT-6 Sol High |
+| `gpt-6-sol-high-fast` | GPT-6 Sol High Fast |
+| `gpt-6-sol-xhigh` | GPT-6 Sol Extra High |
+| `gpt-6-sol-xhigh-fast` | GPT-6 Sol Extra High Fast |
+| `gpt-6-sol-max` | GPT-6 Sol Max |
+| `gpt-6-sol-max-fast` | GPT-6 Sol Max Fast |
+| `gemini-4-carbon-low` | Gemini 4 Carbon Low |
+| `gemini-4-carbon-medium` | Gemini 4 Carbon Medium |
+| `gemini-4-carbon-high` | Gemini 4 Carbon High |
+| `gemini-4-hydrogen-low` | Gemini 4 Hydrogen Low |
+| `gemini-4-hydrogen-medium` | Gemini 4 Hydrogen Medium |
+| `gemini-4-hydrogen-high` | Gemini 4 Hydrogen High |
+| `gemini-4-hydrogen-xhigh` | Gemini 4 Hydrogen Extra High |
+| `gemini-4-argon-low` | Gemini 4 Argon Low |
+| `gemini-4-argon-medium` | Gemini 4 Argon Medium |
+| `gemini-4-argon-high` | Gemini 4 Argon High |
 | `gpt-5.6-sol-none` | GPT-5.6 Sol 1M None |
 | `gpt-5.6-sol-none-fast` | GPT-5.6 Sol 1M None Fast |
 | `gpt-5.6-sol-low` | GPT-5.6 Sol 1M Low |
@@ -158,6 +175,36 @@ MCP 直接呼び出し時は `start_agent` の `model` 引数へ同じ識別子�
 | `claude-fable-5-2-xhigh-fast` | Claude Fable 5.2 1M Extra High Fast (NO ZDR) |
 | `claude-fable-5-2-max` | Claude Fable 5.2 1M Max (NO ZDR) |
 | `claude-fable-5-2-max-fast` | Claude Fable 5.2 1M Max Fast (NO ZDR) |
+| `gpt-6.3-astra-low` | GPT-6.3 Astra Low |
+| `gpt-6.3-astra-low-fast` | GPT-6.3 Astra Low Fast |
+| `gpt-6.3-astra-medium` | GPT-6.3 Astra Medium |
+| `gpt-6.3-astra-medium-fast` | GPT-6.3 Astra Medium Fast |
+| `gpt-6.3-astra-high` | GPT-6.3 Astra High |
+| `gpt-6.3-astra-high-fast` | GPT-6.3 Astra High Fast |
+| `gpt-6.3-astra-xhigh` | GPT-6.3 Astra Extra High |
+| `gpt-6.3-astra-xhigh-fast` | GPT-6.3 Astra Extra High Fast |
+| `gpt-6.3-astra-max` | GPT-6.3 Astra Max |
+| `gpt-6.3-astra-max-fast` | GPT-6.3 Astra Max Fast |
+| `gpt-6.2-astra-low` | GPT-6.2 Astra Low |
+| `gpt-6.2-astra-low-fast` | GPT-6.2 Astra Low Fast |
+| `gpt-6.2-astra-medium` | GPT-6.2 Astra Medium |
+| `gpt-6.2-astra-medium-fast` | GPT-6.2 Astra Medium Fast |
+| `gpt-6.2-astra-high` | GPT-6.2 Astra High |
+| `gpt-6.2-astra-high-fast` | GPT-6.2 Astra High Fast |
+| `gpt-6.2-astra-xhigh` | GPT-6.2 Astra Extra High |
+| `gpt-6.2-astra-xhigh-fast` | GPT-6.2 Astra Extra High Fast |
+| `gpt-6.2-astra-max` | GPT-6.2 Astra Max |
+| `gpt-6.2-astra-max-fast` | GPT-6.2 Astra Max Fast |
+| `gpt-6-astra-low` | GPT-6 Astra Low |
+| `gpt-6-astra-low-fast` | GPT-6 Astra Low Fast |
+| `gpt-6-astra-medium` | GPT-6 Astra Medium |
+| `gpt-6-astra-medium-fast` | GPT-6 Astra Medium Fast |
+| `gpt-6-astra-high` | GPT-6 Astra High |
+| `gpt-6-astra-high-fast` | GPT-6 Astra High Fast |
+| `gpt-6-astra-xhigh` | GPT-6 Astra Extra High |
+| `gpt-6-astra-xhigh-fast` | GPT-6 Astra Extra High Fast |
+| `gpt-6-astra-max` | GPT-6 Astra Max |
+| `gpt-6-astra-max-fast` | GPT-6 Astra Max Fast |
 | `claude-fable-5-1-low` | Claude Fable 5.1 1M Low (NO ZDR) |
 | `claude-fable-5-1-medium` | Claude Fable 5.1 1M Medium (NO ZDR) |
 | `claude-fable-5-1-high` | Claude Fable 5.1 1M (NO ZDR) |
@@ -189,6 +236,18 @@ MCP 直接呼び出し時は `start_agent` の `model` 引数へ同じ識別子�
 | `muse-spark-1.3-high` | Muse Spark 1.3 1M |
 | `muse-spark-1.3-xhigh` | Muse Spark 1.3 1M Extra High |
 | `muse-spark-1.3-max` | Muse Spark 1.3 1M Max |
+| `gpt-6.1-terra-none` | GPT-6.1 Terra None |
+| `gpt-6.1-terra-none-fast` | GPT-6.1 Terra None Fast |
+| `gpt-6.1-terra-low` | GPT-6.1 Terra Low |
+| `gpt-6.1-terra-low-fast` | GPT-6.1 Terra Low Fast |
+| `gpt-6.1-terra-medium` | GPT-6.1 Terra Medium |
+| `gpt-6.1-terra-medium-fast` | GPT-6.1 Terra Medium Fast |
+| `gpt-6.1-terra-high` | GPT-6.1 Terra High |
+| `gpt-6.1-terra-high-fast` | GPT-6.1 Terra High Fast |
+| `gpt-6.1-terra-xhigh` | GPT-6.1 Terra Extra High |
+| `gpt-6.1-terra-xhigh-fast` | GPT-6.1 Terra Extra High Fast |
+| `gpt-6.1-terra-max` | GPT-6.1 Terra Max |
+| `gpt-6.1-terra-max-fast` | GPT-6.1 Terra Max Fast |
 | `gpt-5.6-terra-none` | GPT-5.6 Terra 1M None |
 | `gpt-5.6-terra-none-fast` | GPT-5.6 Terra 1M None Fast |
 | `gpt-5.6-terra-low` | GPT-5.6 Terra 1M Low |
@@ -201,11 +260,17 @@ MCP 直接呼び出し時は `start_agent` の `model` 引数へ同じ識別子�
 | `gpt-5.6-terra-xhigh-fast` | GPT-5.6 Terra 1M Extra High Fast |
 | `gpt-5.6-terra-max` | GPT-5.6 Terra 1M Max |
 | `gpt-5.6-terra-max-fast` | GPT-5.6 Terra 1M Max Fast |
-| `claude-sonnet-5-5-low` | Claude Sonnet 5.5  Low |
-| `claude-sonnet-5-5-medium` | Claude Sonnet 5.5  Medium |
-| `claude-sonnet-5-5-high` | Claude Sonnet 5.5  High |
-| `claude-sonnet-5-5-xhigh` | Claude Sonnet 5.5  Extra High |
-| `claude-sonnet-5-5-max` | Claude Sonnet 5.5  Max |
+| `claude-sonnet-5-5-low` | Claude Sonnet 5.5 Low |
+| `claude-sonnet-5-5-medium` | Claude Sonnet 5.5 Medium |
+| `claude-sonnet-5-5-high` | Claude Sonnet 5.5 High |
+| `claude-sonnet-5-5-xhigh` | Claude Sonnet 5.5 Extra High |
+| `claude-sonnet-5-5-max` | Claude Sonnet 5.5 Max |
+| `muse-wonder-1.0-minimal` | Muse Wonder Minimal |
+| `muse-wonder-1.0-low` | Muse Wonder Low |
+| `muse-wonder-1.0-medium` | Muse Wonder Medium |
+| `muse-wonder-1.0-high` | Muse Wonder High |
+| `muse-wonder-1.0-xhigh` | Muse Wonder Extra High |
+| `muse-wonder-1.0-max` | Muse Wonder Max |
 | `claude-sonnet-5-low` | Claude Sonnet 5 1M Low |
 | `claude-sonnet-5-medium` | Claude Sonnet 5 1M Medium |
 | `claude-sonnet-5-high` | Claude Sonnet 5 1M |
@@ -214,8 +279,14 @@ MCP 直接呼び出し時は `start_agent` の `model` 引数へ同じ識別子�
 | `claude-sonnet-5-thinking-low` | Claude Sonnet 5 1M Low Thinking |
 | `claude-sonnet-5-thinking-medium` | Claude Sonnet 5 1M Medium Thinking |
 | `claude-sonnet-5-thinking-max` | Claude Sonnet 5 1M Max Thinking |
+| `claude-4.6-sonnet-low` | Claude Sonnet 4.6 1M Low |
 | `claude-4.6-sonnet-medium` | Claude Sonnet 4.6 1M |
+| `claude-4.6-sonnet-high` | Claude Sonnet 4.6 1M High |
+| `claude-4.6-sonnet-max` | Claude Sonnet 4.6 1M Max |
+| `claude-4.6-sonnet-low-thinking` | Claude Sonnet 4.6 1M Low Thinking |
 | `claude-4.6-sonnet-medium-thinking` | Claude Sonnet 4.6 1M Thinking |
+| `claude-4.6-sonnet-high-thinking` | Claude Sonnet 4.6 1M High Thinking |
+| `claude-4.6-sonnet-max-thinking` | Claude Sonnet 4.6 1M Max Thinking |
 | `claude-opus-4-7-low` | Claude Opus 4.7 1M Low |
 | `claude-opus-4-7-low-fast` | Claude Opus 4.7 1M Low Fast |
 | `claude-opus-4-7-medium` | Claude Opus 4.7 1M Medium |
@@ -236,15 +307,22 @@ MCP 直接呼び出し時は `start_agent` の `model` 引数へ同じ識別子�
 | `claude-opus-4-7-thinking-xhigh-fast` | Claude Opus 4.7 1M Thinking Fast |
 | `claude-opus-4-7-thinking-max` | Claude Opus 4.7 1M Max Thinking |
 | `claude-opus-4-7-thinking-max-fast` | Claude Opus 4.7 1M Max Thinking Fast |
+| `gpt-5.4-none` | GPT-5.4 1M None |
+| `gpt-5.4-none-fast` | GPT-5.4 None Fast |
 | `gpt-5.4-low` | GPT-5.4 1M Low |
+| `gpt-5.4-low-fast` | GPT-5.4 Low Fast |
 | `gpt-5.4-medium` | GPT-5.4 1M |
 | `gpt-5.4-medium-fast` | GPT-5.4 Fast |
 | `gpt-5.4-high` | GPT-5.4 1M High |
 | `gpt-5.4-high-fast` | GPT-5.4 High Fast |
 | `gpt-5.4-xhigh` | GPT-5.4 1M Extra High |
 | `gpt-5.4-xhigh-fast` | GPT-5.4 Extra High Fast |
+| `claude-4.6-opus-low` | Claude Opus 4.6 1M Low |
+| `claude-4.6-opus-medium` | Claude Opus 4.6 1M Medium |
 | `claude-4.6-opus-high` | Claude Opus 4.6 1M |
 | `claude-4.6-opus-max` | Claude Opus 4.6 1M Max |
+| `claude-4.6-opus-low-thinking` | Claude Opus 4.6 1M Low Thinking |
+| `claude-4.6-opus-medium-thinking` | Claude Opus 4.6 1M Medium Thinking |
 | `claude-4.6-opus-high-thinking` | Claude Opus 4.6 1M Thinking |
 | `claude-4.6-opus-max-thinking` | Claude Opus 4.6 1M Max Thinking |
 | `claude-4.5-opus-high` | Claude Opus 4.5 |
@@ -256,6 +334,18 @@ MCP 直接呼び出し時は `start_agent` の `model` 引数へ同じ識別子�
 | `gpt-5.2-high-fast` | GPT-5.2 High Fast |
 | `gpt-5.2-xhigh` | GPT-5.2 Extra High |
 | `gpt-5.2-xhigh-fast` | GPT-5.2 Extra High Fast |
+| `gpt-6-luna-none` | GPT-6 Luna None |
+| `gpt-6-luna-none-fast` | GPT-6 Luna None Fast |
+| `gpt-6-luna-low` | GPT-6 Luna Low |
+| `gpt-6-luna-low-fast` | GPT-6 Luna Low Fast |
+| `gpt-6-luna-medium` | GPT-6 Luna Medium |
+| `gpt-6-luna-medium-fast` | GPT-6 Luna Medium Fast |
+| `gpt-6-luna-high` | GPT-6 Luna High |
+| `gpt-6-luna-high-fast` | GPT-6 Luna High Fast |
+| `gpt-6-luna-xhigh` | GPT-6 Luna Extra High |
+| `gpt-6-luna-xhigh-fast` | GPT-6 Luna Extra High Fast |
+| `gpt-6-luna-max` | GPT-6 Luna Max |
+| `gpt-6-luna-max-fast` | GPT-6 Luna Max Fast |
 | `gpt-5.6-luna-none` | GPT-5.6 Luna 1M None |
 | `gpt-5.6-luna-none-fast` | GPT-5.6 Luna 1M None Fast |
 | `gpt-5.6-luna-low` | GPT-5.6 Luna 1M Low |
@@ -278,18 +368,16 @@ MCP 直接呼び出し時は `start_agent` の `model` 引数へ同じ識別子�
 | `gpt-5.4-nano-medium` | GPT-5.4 Nano |
 | `gpt-5.4-nano-high` | GPT-5.4 Nano High |
 | `gpt-5.4-nano-xhigh` | GPT-5.4 Nano Extra High |
-| `claude-haiku-5-5-low` | Claude Haiku 5.5  Low No Thinking |
-| `claude-haiku-5-5-medium` | Claude Haiku 5.5  Medium No Thinking |
-| `claude-haiku-5-5-high` | Claude Haiku 5.5  High No Thinking |
-| `claude-haiku-5-5-xhigh` | Claude Haiku 5.5  Extra High No Thinking |
-| `claude-haiku-5-5-max` | Claude Haiku 5.5  Max No Thinking |
-| `claude-haiku-5-5-thinking-low` | Claude Haiku 5.5  Low |
-| `claude-haiku-5-5-thinking-medium` | Claude Haiku 5.5  Medium |
-| `claude-haiku-5-5-thinking-high` | Claude Haiku 5.5  High |
-| `claude-haiku-5-5-thinking-xhigh` | Claude Haiku 5.5  Extra High |
-| `claude-haiku-5-5-thinking-max` | Claude Haiku 5.5  Max |
-| `claude-4.5-sonnet` | Claude Sonnet 4.5 |
-| `claude-4.5-sonnet-thinking` | Claude Sonnet 4.5 Thinking |
+| `claude-haiku-5-5-low` | Claude Haiku 5.5 Low No Thinking |
+| `claude-haiku-5-5-medium` | Claude Haiku 5.5 Medium No Thinking |
+| `claude-haiku-5-5-high` | Claude Haiku 5.5 High No Thinking |
+| `claude-haiku-5-5-xhigh` | Claude Haiku 5.5 Extra High No Thinking |
+| `claude-haiku-5-5-max` | Claude Haiku 5.5 Max No Thinking |
+| `claude-haiku-5-5-thinking-low` | Claude Haiku 5.5 Low |
+| `claude-haiku-5-5-thinking-medium` | Claude Haiku 5.5 Medium |
+| `claude-haiku-5-5-thinking-high` | Claude Haiku 5.5 High |
+| `claude-haiku-5-5-thinking-xhigh` | Claude Haiku 5.5 Extra High |
+| `claude-haiku-5-5-thinking-max` | Claude Haiku 5.5 Max |
 | `gpt-5.1-low` | GPT-5.1 Low |
 | `gpt-5.1` | GPT-5.1 |
 | `gpt-5.1-high` | GPT-5.1 High |
@@ -297,30 +385,41 @@ MCP 直接呼び出し時は `start_agent` の `model` 引数へ同じ識別子�
 | `gemini-3.5-flash` | Gemini 3.5 Flash |
 | `claude-4-sonnet` | Claude Sonnet 4 |
 | `claude-4-sonnet-thinking` | Claude Sonnet 4 Thinking |
-| `gpt-5-mini` | GPT-5 Mini |
 | `kimi-k3-low` | Kimi K3 Low |
 | `kimi-k3-high` | Kimi K3 High |
 | `kimi-k3-max` | Kimi K3 |
 | `kimi-k2.7-code` | Kimi K2.7 Code |
 | `glm-5.2-high` | GLM 5.2 |
 | `glm-5.2-max` | GLM 5.2 Max |
+| `glm-5p3-low` | GLM 5.3 Low |
+| `glm-5p3-high` | GLM 5.3 High |
+| `glm-5p3-max` | GLM 5.3 Max |
+| `glm-5p3-flash-low` | GLM 5.3 Flash Low |
+| `glm-5p3-flash-high` | GLM 5.3 Flash High |
+| `glm-5p3-flash-max` | GLM 5.3 Flash Max |
 | `deepseek-v41-flash-1017-none` | DeepSeek V4.1 Flash 1017 None |
 | `deepseek-v41-flash-1017-low` | DeepSeek V4.1 Flash 1017 Low |
 | `deepseek-v41-flash-1017-medium` | DeepSeek V4.1 Flash 1017 Medium |
 | `deepseek-v41-flash-1017-high` | DeepSeek V4.1 Flash 1017 High |
 | `deepseek-v41-flash-1017-max` | DeepSeek V4.1 Flash 1017 Max |
+| `muse-ember-1.1-minimal` | Muse Ember 1.1 Minimal |
+| `muse-ember-1.1-low` | Muse Ember 1.1 Low |
+| `muse-ember-1.1-medium` | Muse Ember 1.1 Medium |
+| `muse-ember-1.1-high` | Muse Ember 1.1 High |
+| `muse-ember-1.1-xhigh` | Muse Ember 1.1 Extra High |
+| `muse-ember-1.1-max` | Muse Ember 1.1 Max |
 
 - [Cursor CLI パラメーター](https://cursor.com/docs/cli/reference/parameters)
 
 ## GitHub Copilot CLI
 
-- **CLI バージョン:** `1.0.114`
-- **調査日:** 2026-11-23
-- **取得方法:** ログイン済み CLI で `copilot --no-auto-update --model` を引数不足として実行し、CLI が出した `[possible values: ...]` を取得した
-- **件数:** 32
+- **CLI バージョン:** `1.0.127`
+- **調査日:** 2026-12-16
+- **取得方法:** この環境の PATH には `copilot` が無く、winget の GitHub.Copilot パッケージに入っている `copilot.exe --no-auto-update --model` を引数不足として実行し、CLI が出した `[possible values: ...]` を取得した
+- **件数:** 37
 - **注意:** 利用可能モデルは Copilot プラン、組織ポリシー、ロールアウト状態、認証アカウントにより変わる。下表は **この CLI とアカウント環境で `--model` の候補として出た一覧** である。
 - **Fusion:** `fusion` は単一の AI model 名ではない。GitHub Copilot Fusion は prompt ごとに model と実行パターン（Single / Cascade / Critique）を選ぶ runtime router / orchestrator である。effort は Facade の `reasoning_effort` に `standard` / `high` / `max` をそのまま書かず、CLI が受理する値と対象 model の組み合わせを確認する。公式情報: [About GitHub Copilot Fusion](https://docs.github.com/en/copilot/concepts/models/copilot-fusion)
-- **公式カタログとの差:** Gemini 4 Hydrogen、Gemini 4 Neon、MAI Code 2、MAI Code 2 Flash は公式に Copilot CLI 対応と案内されており、この環境の `--model` 候補には表示されなかった。[GitHub Changelog](https://github.blog/changelog/month/11-2026/)
+- **公式カタログとの差:** 2026-12-16 に取得した [Supported AI models](https://docs.github.com/en/copilot/reference/ai-models/supported-models) には GPT-5.4 nano、GPT-6.3 Astra、Kimi K3.1 Pro、Grok 4.5 がある。この環境の `--model` 候補にはそれらが無かった。逆に、下表の `claude-mythos-5`、`claude-mythos-5.1`、`claude-mythos-5.2` は同ページの対応項目が無く、この取得方法は表示名を返さない。表示名は推測で補っていない。
 
 | CLI 識別子 (`model:` / `--model`) | UI 表示名 |
 | --- | --- |
@@ -332,7 +431,6 @@ MCP 直接呼び出し時は `start_agent` の `model` 引数へ同じ識別子�
 | `claude-fable-5.1` | Claude Fable 5.1 |
 | `claude-fable-5` | Claude Fable 5 |
 | `claude-opus-5.5` | Claude Opus 5.5 |
-| `claude-opus-5` | Claude Opus 5 |
 | `claude-opus-4.8` | Claude Opus 4.8 |
 | `claude-opus-4.8-fast` | Claude Opus 4.8 (fast mode) |
 | `claude-sonnet-4.6` | Claude Sonnet 4.6 |
@@ -346,35 +444,42 @@ MCP 直接呼び出し時は `start_agent` の `model` 引数へ同じ識別子�
 | `gpt-6-luna` | GPT-6 Luna |
 | `gpt-6-astra` | GPT-6 Astra |
 | `gpt-5.6-sol` | GPT-5.6 Sol |
-| `gpt-5.6-terra` | GPT-5.6 Terra |
 | `gpt-5.6-luna` | GPT-5.6 Luna |
 | `gpt-5.3-codex` | GPT-5.3-Codex |
+| `mai-code-2` | MAI Code 2 |
+| `mai-code-2-flash` | MAI Code 2 Flash |
 | `mai-code-1.1-flash` | MAI-Code-1.1-Flash |
+| `gemini-4-neon` | Gemini 4 Neon |
+| `gemini-4-hydrogen` | Gemini 4 Hydrogen |
 | `gemini-4-carbon` | Gemini 4 Carbon |
 | `gemini-4-argon` | Gemini 4 Argon |
 | `gemini-3.8-flash` | Gemini 3.8 Flash |
 | `grok-4.7` | Grok 4.7 |
 | `grok-4.6` | Grok 4.6 |
 | `kimi-k3` | Kimi K3 |
+| `claude-mythos-5` | 未取得 |
+| `claude-mythos-5.1` | 未取得 |
+| `claude-mythos-5.2` | 未取得 |
 
 **新規・更新情報:**
 
-- `gpt-6.2-sol` と `gpt-6.2-astra` が候補に加わった。[GitHub Changelog](https://github.blog/changelog/2026-11-17-openais-gpt-6-2-astra-and-gpt-6-2-sol-now-available/)
-- Claude Fable 5 / 5.1 / 5.2 は既定で Anthropic による安全性 classifier 用の data retention が必要で、Enterprise の条件と model policy 設定に依存する。
-- 2026-12-14 に `claude-fable-5`、`claude-haiku-4.5`、`gemini-3.8-flash`、`gemini-4-argon`、`grok-4.6`、`kimi-k3` が廃止予定である（Haiku 4.5 は annual plan の個人契約者を除く）。代替と最新状況は [GitHub Changelog](https://github.blog/changelog/2026-11-13-upcoming-deprecation-of-selected-github-copilot-models-in-december/) と [Supported AI models in GitHub Copilot](https://docs.github.com/en/copilot/reference/ai-models/supported-models) を確認する。
+- `mai-code-2`、`mai-code-2-flash`、`gemini-4-neon`、`gemini-4-hydrogen`、`claude-mythos-5`、`claude-mythos-5.1`、`claude-mythos-5.2` が候補に加わった。前の四つは同日の Supported AI models にある。Mythos の三つは同ページに項目が無かった。
+- `claude-opus-5` と `gpt-5.6-terra` は今回の候補から消えた。公式の引退表ではどちらも 2026-11-16 引退である。
+- Claude Fable 5.1 / 5.2 は既定で Anthropic による安全性 classifier 用の data retention が必要で、Enterprise の条件と model policy 設定に依存する。同ページは Claude Fable 5 自体を 2026-12-14 引退としているが、この CLI の候補には `claude-fable-5` が残っている。
+- 公式の引退表は、Claude Haiku 4.5、Gemini 3.8 Flash、Gemini 4 Argon、Grok 4.6 を 2026-12-14 引退、Claude Opus 4.8 を 2026-11-16 引退、Claude Opus 4.8 の fast mode を 2026-11-30 引退としている。Haiku 4.5 は annual の Copilot Pro / Pro+、Opus 4.8 は annual plan の個人契約者に残る例外がある。これらは引退日を過ぎても、この環境の `--model` 候補にまだ出る。最新状況は [Supported AI models](https://docs.github.com/en/copilot/reference/ai-models/supported-models) を確認する。
 
 ## Grok Build CLI
 
-- **調査日:** 2026-11-23
-- **CLI バージョン:** `grok 1.0.92 (b06756fd6256) [stable]`
-- **更新確認:** `grok update --check --json` で stable の最新版 1.0.92 と一致
+- **調査日:** 2026-12-16
+- **CLI バージョン:** `grok 1.0.112 (87734434fd21) [stable]`
+- **更新確認:** `grok update --check --json` で stable の最新版 1.0.112 と一致
 - **取得コマンド:** `grok models`（grok.com にログイン済み）
 - **件数:** 4
 
 | CLI 識別子 (`model:` / `--model`) | 備考 |
 | --- | --- |
-| `grok-4.7` | CLI カタログの既定値 |
-| `grok-4.7-build-fast` | Grok 4.7 Fast。利用可否はプランに依存する。[Grok 4.7 Developer Guide](https://docs.x.ai/developers/grok-4-7) |
+| `grok-4.7` | ログイン済みカタログの候補 |
+| `grok-4.7-build-fast` | CLI カタログの既定値。Grok 4.7 Fast。利用可否はプランに依存する。[Grok 4.7 Developer Guide](https://docs.x.ai/developers/grok-4-7) |
 | `grok-4.6` | ログイン済みカタログの候補 |
 | `grok-4.5` | ログイン済みカタログの候補 |
 
@@ -394,16 +499,16 @@ Facade は `reasoning_effort` を `--reasoning-effort` へそのまま渡す。C
 | `--model grok-4.7` のみ | `grok-4.7` / `high` |
 | `--reasoning-effort low` / `medium` / `high` / `xhigh` | それぞれ session の `reasoning_effort` がその値になった。stderr の無視警告は無し |
 | `none` / `minimal` / `max` / `not-a-level` | exit 1。stderr は `unknown effort level '<値>'; use one of: xhigh, high, medium, low` |
-| `--model grok-4.6 --reasoning-effort low` | `grok-4.6` はカタログに無い。stderr に `warning: grok-4.6 isn't in the model catalog; ignoring --effort/--reasoning-effort low` が出て、続けて model 設定失敗で exit 1 |
+| `--model grok-4.6 --reasoning-effort low` | 2026-11-23 の観測では `grok-4.6` はカタログに無かった。stderr に `warning: grok-4.6 isn't in the model catalog; ignoring --effort/--reasoning-effort low` が出て、続けて model 設定失敗で exit 1。2026-12-16 の `grok models` では `grok-4.6` が候補に含まれる。この組み合わせは 1.0.112 で再実行していない |
 
 `model does not support reasoning effort; ignoring` は 1.0.52 のバイナリにも、上記の実機 stderr にも無かった。カタログ外モデルの無視警告は exit 1 なので、Facade は従来どおり `non_zero_exit` で失敗する。exit 0 で新しい無視警告だけが出た場合は `option_not_applied` にする。`--effort/--reasoning-effort ignored` は同じバイナリの文字列としてあるが、当時のカタログでは exit 0 の再現は取れていない。
 
 ## Antigravity CLI
 
-- **CLI バージョン:** `agy` 1.5.14
+- **CLI バージョン:** `agy` 1.5.30
 - **取得コマンド:** `agy models`
-- **件数:** 23
-- **確認日:** 2026-11-23
+- **件数:** 20
+- **確認日:** 2026-12-16
 
 `model:` には、このコマンドが出した slug をそのまま書く。Facade は空白以外を `--model` へ変換せず渡す。省略時は引数を付けない。未知 slug を別モデルへ替えない。slug の末尾にある level 名は model 識別子の一部であり、`reasoning_effort` ではない。
 
@@ -413,43 +518,37 @@ Facade は `reasoning_effort` を `--reasoning-effort` へそのまま渡す。C
 | `gemini-4-neon-xhigh` | Gemini 4 Neon (XHigh) |
 | `gemini-4-neon-medium` | Gemini 4 Neon (Medium) |
 | `gemini-4-neon-low` | Gemini 4 Neon (Low) |
-| `gemini-4-argon-medium` | Gemini 4 Argon (Medium) |
-| `gemini-4-argon-high` | Gemini 4 Argon (High) |
-| `gemini-4-argon-low` | Gemini 4 Argon (Low) |
+| `gemini-4-carbon-medium` | Gemini 4 Carbon (Medium) |
+| `gemini-4-carbon-high` | Gemini 4 Carbon (High) |
+| `gemini-4-carbon-low` | Gemini 4 Carbon (Low) |
 | `gemini-4-hydrogen-high` | Gemini 4 Hydrogen (High) |
 | `gemini-4-hydrogen-xhigh` | Gemini 4 Hydrogen (XHigh) |
 | `gemini-4-hydrogen-medium` | Gemini 4 Hydrogen (Medium) |
 | `gemini-4-hydrogen-low` | Gemini 4 Hydrogen (Low) |
 | `gemini-pro-orchestrator-neon` | Orchestrator (Neon) |
-| `gemini-pro-orchestrator-g1-pro` | Orchestrator (Argon) |
-| `gemini-3.8-flash-high` | Gemini 3.8 Flash (High) |
-| `gemini-3.8-flash-medium` | Gemini 3.8 Flash (Medium) |
-| `gemini-3.8-flash-low` | Gemini 3.8 Flash (Low) |
+| `gemini-pro-orchestrator` | Orchestrator (Carbon) |
+| `gemini-pro-orchestrator-argon` | Orchestrator (Argon) |
 | `claude-opus-5-5-low` | Claude Opus 5.5 (Low) |
 | `claude-opus-5-5-medium` | Claude Opus 5.5 (Medium) |
 | `claude-opus-5-5-high` | Claude Opus 5.5 (High) |
 | `claude-sonnet-5-5-low` | Claude Sonnet 5.5 (Low) |
 | `claude-sonnet-5-5-medium` | Claude Sonnet 5.5 (Medium) |
 | `claude-sonnet-5-5-high` | Claude Sonnet 5.5 (High) |
-| `gpt-oss-120b-medium` | GPT-OSS 120B (Medium) |
 
 ### 追加モデルと認証方式によるモデル差分
 
-この環境では Gemini 4 Neon の 4 段階と Orchestrator (Neon) が加わった。Google AI Ultra、Google AI Pro、Gemini Enterprise で Gemini 4 Neon が提供され、モデル未選択時の既定値となる。認証方式による追加は `agy changelog` の 1.5.5、1.5.8、1.5.12、1.5.13 を参照。[Google Antigravity Changelog](https://antigravity.google/docs/changelog)
+2026-12-16 の `agy models` は上の 20 件を返した。前回スナップショットにあった `gemini-4-argon-*`、`gemini-3.8-flash-*`、`gpt-oss-120b-medium` は含まれない。`gemini-pro-orchestrator-g1-pro` は無く、同じ表示名 Orchestrator (Argon) の slug は `gemini-pro-orchestrator-argon` だった。新たに `gemini-4-carbon-*` と `gemini-pro-orchestrator`（Orchestrator (Carbon)）が含まれる。
 
-- Gemini 4 Neon の Low、Medium、High、XHigh は、`GEMINI_API_KEY` 接続、`AGY_ADC_AUTH` 接続、Enterprise model gateway でも提供される。
-- `GEMINI_API_KEY` 接続時: Gemini 4 Hydrogen (Low, Medium, High, XHigh) および Gemini 4 Carbon (Low, Medium, High) が `/model` と `--model` に追加される。
-- `AGY_ADC_AUTH`（Google Cloud Application Default Credentials）接続時: Gemini 4 Hydrogen (Low, Medium, High, XHigh) および Gemini 4 Carbon (Low, Medium, High) が追加される。
-- Enterprise model gateway 経由: Gemini 4 Hydrogen がサポートされる。
+このプロセスでは `GEMINI_API_KEY` と `AGY_ADC_AUTH` が未設定だった。認証方式ごとの追加カタログは、このコマンドの出力とは別に再取得していない。前回記録した API key / ADC 接続時だけ加わる、という説明は今回の `agy models` と一致しないため、現行の一覧としては使わない。
 
 ### Reasoning Effort と無効値の検証
 
-`reasoning_effort` は `--effort` へそのまま渡す。`agy --help` および実機でのエラー出力により、受け付ける effort トークンは `low`, `medium`, `high`, `xhigh`, `max` であることが確認されている。
+`reasoning_effort` は `--effort` へそのまま渡す。2026-12-16 の `agy --help` は `none|low|medium|high|xhigh|max` を列挙する。同じ日に `agy --effort invalid -p "noop" --print-timeout 8s` を実行すると exit 1 で、stderr は `invalid --effort "invalid" (valid: none, low, medium, high, xhigh, max)` だった。
 
 | 指定 | 結果 |
 | --- | --- |
-| `--effort invalid` | exit 1。stderr: `error: invalid model selection (--model "" --effort "invalid"): invalid --effort "invalid" (valid: low, medium, high, xhigh, max)` |
-| `--model invalid-model` | exit 1。stderr: `error: invalid model selection (--model "invalid-model" --effort ""): model invalid-model is not recognized as a known model or custom model in settings`（続けて `Available models:` として有効な表示名一覧が出力される） |
+| `--effort invalid` | 2026-12-16、print mode で exit 1。stderr: `error: invalid model selection (--model "" --effort "invalid"): invalid --effort "invalid" (valid: none, low, medium, high, xhigh, max)` |
+| `--model invalid-model` | exit 1。stderr: `error: invalid model selection (--model "invalid-model" --effort ""): model invalid-model is not recognized as a known model or custom model in settings`（続けて `Available models:` として有効な表示名一覧が出力される）。この行は 2026-11-23 の観測で、2026-12-16 には再実行していない |
 
 Facade は token を絞らず、未指定なら `--effort` を付けない。
 
@@ -459,26 +558,28 @@ Facade は token を絞らず、未指定なら `--effort` を付けない。
 
 ## Codex CLI
 
-- **CLI バージョン:** `codex-cli 0.171.0`
-- **確認日:** 2026-11-23
-- **取得方法:** ChatGPT ログイン済みの `codex app-server --listen stdio://` を初期化し、`model/list` に `includeHidden: false` を渡す。表の識別子は応答の `data[].model`。
+- **CLI バージョン:** `codex-cli 0.178.0`
+- **確認日:** 2026-12-16
+- **取得方法:** ChatGPT ログイン済みの `codex app-server --listen stdio://` を初期化し、`model/list` に `includeHidden: false` を渡す。表の識別子は応答の `data[].model`。`nextCursor` は無く、1 ページで終わった。
 - **件数:** 11
 
-選択候補は接続先やアカウント設定に依存する。表の Fast はカタログに `fast` が表示された項目を示す。利用権限と実行時の提供状況は接続先に依存する。[Codex app-server](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server)
+選択候補は接続先やアカウント設定に依存する。表の Fast は、カタログの `serviceTiers` に id `priority`、name `Fast` がある項目を示す。利用権限と実行時の提供状況は接続先に依存する。[Codex app-server](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server)
 
 | CLI 識別子 (`model:` / `--model`) | 表示名 | 既定 effort | 対応 effort | Fast |
 | --- | --- | --- | --- | --- |
-| `gpt-6.2-sol` | GPT-6.2-Sol（カタログ既定） | `low` | `low`, `medium`, `high`, `xhigh`, `max`, `ultra` | あり |
+| `gpt-6.3-astra` | GPT-6.3-Astra | `low` | `low`, `medium`, `high`, `xhigh`, `max`, `ultra`, `persistent` | あり |
 | `gpt-6.2-astra` | GPT-6.2-Astra | `low` | `low`, `medium`, `high`, `xhigh`, `max`, `ultra` | あり |
+| `gpt-6.2-sol` | GPT-6.2-Sol（カタログ既定） | `medium` | `low`, `medium`, `high`, `xhigh`, `max`, `ultra` | あり |
 | `gpt-6.1-terra` | GPT-6.1 Terra | `low` | `low`, `medium`, `high`, `xhigh`, `max`, `ultra` | あり |
-| `gpt-6.1-sol` | GPT-6.1-Sol | `low` | `low`, `medium`, `high`, `xhigh`, `max`, `ultra` | あり |
+| `gpt-6.1-sol` | GPT-6.1-Sol | `medium` | `low`, `medium`, `high`, `xhigh`, `max`, `ultra` | あり |
 | `gpt-6-astra` | GPT-6-Astra | `low` | `low`, `medium`, `high`, `xhigh`, `max`, `ultra` | あり |
 | `gpt-6-sol` | GPT-6-Sol | `medium` | `low`, `medium`, `high`, `xhigh`, `max`, `ultra` | あり |
 | `gpt-6-luna` | GPT-6-Luna | `medium` | `low`, `medium`, `high`, `xhigh`, `max` | あり |
-| `gpt-5.6-sol` | GPT-5.6-Sol | `low` | `low`, `medium`, `high`, `xhigh`, `max`, `ultra` | あり |
+| `gpt-5.6-sol` | GPT-5.6-Sol | `medium` | `low`, `medium`, `high`, `xhigh`, `max`, `ultra` | あり |
 | `gpt-5.6-terra` | GPT-5.6-Terra | `medium` | `low`, `medium`, `high`, `xhigh`, `max`, `ultra` | あり |
 | `gpt-5.6-luna` | GPT-5.6-Luna | `medium` | `low`, `medium`, `high`, `xhigh`, `max` | あり |
-| `gpt-daybreak-blue-latest` | Daybreak Blue | `low` | `low`, `medium`, `high`, `xhigh`, `max`, `ultra` | — |
+
+`gpt-6.2-sol` は `isDefault: true` のままである。既定 effort は `gpt-6.2-sol`、`gpt-6.1-sol`、`gpt-5.6-sol` が前回の `low` から `medium` に変わった。`gpt-6.3-astra` が加わり、その対応 effort にだけ `persistent` がある。`gpt-daybreak-blue-latest` は `includeHidden: false` の応答に無かった。hidden カタログは今回取得していない。
 
 ## Jules
 
@@ -486,7 +587,7 @@ Jules に model 識別子は無い。`model`、`reasoning_effort`、`fast`、`ru
 
 ## 更新方法
 
-1. **Cursor:** `cursor-agent models` を実行し、`識別子 - 表示名` 形式の出力を反映する。CLI は一部行を特殊な区切り文字で連結するため、連結された行は区切ってから表へ変換する。識別子は CLI 出力から得た値だけを使い、推測で補わない。
+1. **Cursor:** `cursor-agent models` を実行し、`識別子 - 表示名` 形式の出力を反映する。UTF-8 で受ける。行末に U+200B が付くことがあり、文字コードを崩すと行が連結して見える。連結されていれば区切ってから表へ変換する。表示名末尾の `(current)` は実行時の選択であり、表には残さない。識別子は CLI 出力から得た値だけを使い、推測で補わない。
 2. **GitHub Copilot:** 対話 CLI で `/model` を実行し、script では `copilot --model` の引数不足エラーに出る `possible values` を `copilot --no-auto-update --model` から取得する。候補が実際に指定可能かは model policy と rollout に左右されるため、公式の [Supported AI models](https://docs.github.com/en/copilot/reference/ai-models/supported-models) と [GitHub Copilot CLI programmatic reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-programmatic-reference) も確認する。
 3. **Grok Build:** `grok models` を実行し、CLI が出した識別子だけを反映する。未ログイン時のカタログと、ログイン後に実際に選べる集合は分けて記録する。
 4. **Antigravity:** `agy models` を実行し、CLI が出した slug だけを反映する。effort の受理範囲は公開資料と、その model が拒否した実エラーを分けて記録する。推測で token を足さない。
@@ -508,7 +609,7 @@ Jules に model 識別子は無い。`model`、`reasoning_effort`、`fast`、`ru
 | GitHub Copilot | `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` | 非対応。両booleanを拒否 | `--reasoning-effort <token>` |
 | Grok Build | CLI canonicalまたはmodel固有token | 非対応。両booleanを拒否 | `--reasoning-effort <token>`。CLIがeffortを無視したwarningを出せばexit 0でも失敗 |
 | Codex CLI | CLIが許すeffort token | `true` / `false` | `-c model_reasoning_effort="<token>"`; fastは `-c service_tier="priority"` / `"default"` |
-| Antigravity | `low`, `medium`, `high`, `xhigh`, `max`（未指定時は付与しない） | 非対応。両booleanを拒否 | `--model` と `--effort`。`run_mode=plan` は `--mode plan`。未指定は付けない |
+| Antigravity | `none`, `low`, `medium`, `high`, `xhigh`, `max`（未指定時は付与しない） | 非対応。両booleanを拒否 | `--model` と `--effort`。`run_mode=plan` は `--mode plan`。未指定は付けない |
 | Jules | 非対応 | 非対応。両booleanを拒否 | `model`、`reasoning_effort`、`fast` は起動前に拒否 |
 
 Cursorは `reasoning_effort` と `fast` を両方省略したとき、渡された `model` をそのまま `--model` に渡す。どちらかを指定したときは、その実行の直前に `cursor-agent models` を読み、基底・effort・fastが一致する識別子だけを渡す。bracketは作らない。一覧の取得に失敗した場合や、一致する識別子が無い場合は起動しない。モデル文字列に既に effort や `-fast` があり、同じ項目を独立fieldでも指定した場合は重複として拒否する。
@@ -525,4 +626,4 @@ Fastの利用条件と費用はproviderとmodelに依存する。OpenAIの現行
 - [GitHub Copilot CLI reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference)
 - [Grok Build CLI option handling](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/src/headless.rs)
 
-コード上の引数生成、MCP schema、mock runnerによるnew/resume/result/failure検証と、実CLIの実推論・backend tier提供確認は別の証拠である。2026-11-23 の更新ではカタログと CLI の入力検証を確認した。Grok Build の旧版での実推論の結果は各表に記載した。
+コード上の引数生成、MCP schema、mock runnerによるnew/resume/result/failure検証と、実CLIの実推論・backend tier提供確認は別の証拠である。2026-12-16 の更新では各 CLI のカタログと、Antigravity の invalid effort 拒否を確認した。Grok Build の effort 実推論と Codex の fast 実推論は再実行していない。Grok Build の旧版での実推論の結果は各表に記載した。
