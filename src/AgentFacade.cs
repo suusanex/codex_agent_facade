@@ -472,6 +472,7 @@ internal static class CliJson
     internal const string FailureKindKey = "CodexAgentFacade.FailureKind";
     internal const string FailureExitCodeKey = "CodexAgentFacade.FailureExitCode";
     internal const string FailureSummaryKey = "CodexAgentFacade.FailureSummary";
+    internal const string FailureWorkStateKey = "CodexAgentFacade.FailureWorkState";
     internal const string FailureRunIdKey = "CodexAgentFacade.FailureRunId";
     internal const string FailureEventsLogPathKey = "CodexAgentFacade.FailureEventsLogPath";
     internal const string FailureTextLogPathKey = "CodexAgentFacade.FailureTextLogPath";
@@ -482,7 +483,8 @@ internal static class CliJson
         Exception exception,
         string kind,
         string? summary = null,
-        int? exitCode = null)
+        int? exitCode = null,
+        string? workState = null)
     {
         exception.Data[FailureKindKey] = kind;
         if (summary is not null)
@@ -494,6 +496,11 @@ internal static class CliJson
         {
             exception.Data[FailureExitCodeKey] = exitCode.Value;
         }
+
+        if (workState is not null)
+        {
+            exception.Data[FailureWorkStateKey] = workState;
+        }
     }
 
     /// <summary>
@@ -503,14 +510,15 @@ internal static class CliJson
         Exception exception,
         string kind,
         string? summary = null,
-        int? exitCode = null)
+        int? exitCode = null,
+        string? workState = null)
     {
         if (exception.Data[FailureKindKey] is string)
         {
             return;
         }
 
-        MarkFailure(exception, kind, summary, exitCode);
+        MarkFailure(exception, kind, summary, exitCode, workState);
     }
 
     public static void AttachFailureLog(Exception exception, IAgentRunLog log)
@@ -648,13 +656,15 @@ internal static class CliJson
         {
             var exitCode = exception.Data[FailureExitCodeKey] is int code ? code : (int?)null;
             var summary = exception.Data[FailureSummaryKey] as string ?? exception.Message;
+            var workState = exception.Data[FailureWorkStateKey] as string;
             return new AgentJobFailure(
                 kind,
                 FailureSummary(summary),
                 exitCode,
                 exception.Data[FailureRunIdKey] as string,
                 exception.Data[FailureEventsLogPathKey] as string,
-                exception.Data[FailureTextLogPathKey] as string);
+                exception.Data[FailureTextLogPathKey] as string,
+                workState);
         }
 
         return new AgentJobFailure(

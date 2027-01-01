@@ -193,6 +193,23 @@ public sealed record AgentRunPublicResult(
     IReadOnlyList<AgentJobArtifact>? Artifacts = null);
 
 /// <summary>
+/// 失敗時に親が復旧や切替判断へ使う、構造化失敗種別の共通定数。
+/// </summary>
+public static class AgentFailureKind
+{
+    public const string UsageLimit = "usage_limit";
+}
+
+/// <summary>
+/// 失敗時に確認できた作業着手状態。根拠不足で確定できない場合は null（JSON 省略）とする。
+/// </summary>
+public static class AgentWorkState
+{
+    public const string NotStarted = "not_started";
+    public const string Started = "started";
+}
+
+/// <summary>
 /// 失敗時に親が復旧判断へ使う、公開可能な最小限の診断情報。
 /// </summary>
 public sealed record AgentJobFailure(
@@ -201,7 +218,8 @@ public sealed record AgentJobFailure(
     int? ExitCode = null,
     string? RunId = null,
     string? EventsLogPath = null,
-    string? TextLogPath = null);
+    string? TextLogPath = null,
+    string? WorkState = null);
 
 internal static class AgentJobPublicProjection
 {
