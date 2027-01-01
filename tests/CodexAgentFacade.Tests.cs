@@ -754,11 +754,101 @@ public class CodexCliDriverTests
                 log, onStdoutLine: null, CancellationToken.None));
 
             Assert.Equal("non_zero_exit", failure.Data[CliJson.FailureKindKey]);
+            Assert.Null(failure.Data[CliJson.FailureWorkStateKey]);
             var trace = capturing.Logger.Buffer.ToString();
             Assert.Contains(nameof(JsonException), trace, StringComparison.Ordinal);
             Assert.Contains("CodexJsonlAccumulator.OnStdoutLine", trace, StringComparison.Ordinal);
             Assert.Contains("Path:", trace, StringComparison.Ordinal);
         }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(0)]
+    public async Task CodexUsageLimitBeforeWorkMarksNotStarted(int exitCode)
+    {
+        var runner = new RecordingProcessRunner
+        {
+            Result = new ProcessRunResult(
+                exitCode,
+                "{\"type\":\"thread.started\",\"thread_id\":\"thread-limit\"}\n"
+                + "{\"type\":\"turn.failed\",\"error\":{\"codex_error_info\":\"usage_limit_exceeded\",\"message\":\"You have hit your usage limit.\"}}\n",
+                ""),
+        };
+        await using var log = TestRunLogs.CreateLog();
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => new CodexCliDriver(runner).RunAsync(
+            new AgentRunRequest(AgentFacade.CodexAgent, "hello", Path.GetTempPath(), null, null),
+            log, onStdoutLine: null, CancellationToken.None));
+
+        var info = CliJson.CreateFailure(failure);
+        Assert.Equal(AgentFailureKind.UsageLimit, info.Kind);
+        Assert.Equal(AgentWorkState.NotStarted, info.WorkState);
+    }
+
+    [Fact]
+    public async Task CodexUsageLimitAfterCommandExecutionMarksStarted()
+    {
+        var runner = new RecordingProcessRunner
+        {
+            Result = new ProcessRunResult(
+                1,
+                "{\"type\":\"thread.started\",\"thread_id\":\"thread-mid\"}\n"
+                + "{\"type\":\"item.started\",\"item\":{\"id\":\"item_1\",\"type\":\"command_execution\",\"command\":\"git status\"}}\n"
+                + "{\"type\":\"turn.failed\",\"error\":{\"codex_error_info\":\"usage_limit_exceeded\",\"message\":\"You have hit your usage limit.\"}}\n",
+                ""),
+        };
+        await using var log = TestRunLogs.CreateLog();
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => new CodexCliDriver(runner).RunAsync(
+            new AgentRunRequest(AgentFacade.CodexAgent, "hello", Path.GetTempPath(), null, null),
+            log, onStdoutLine: null, CancellationToken.None));
+
+        var info = CliJson.CreateFailure(failure);
+        Assert.Equal(AgentFailureKind.UsageLimit, info.Kind);
+        Assert.Equal(AgentWorkState.Started, info.WorkState);
+    }
+
+    [Theory]
+    [InlineData("rate_limit_exceeded", "Too many requests (429)")]
+    [InlineData("rate_limit_reached", "Rate limit reached; retry later")]
+    [InlineData("server_overloaded", "Server is overloaded")]
+    public async Task CodexTransientRateLimitOrOverloadIsNotUsageLimit(string errorInfo, string message)
+    {
+        var runner = new RecordingProcessRunner
+        {
+            Result = new ProcessRunResult(
+                1,
+                "{\"type\":\"thread.started\",\"thread_id\":\"thread-rate\"}\n"
+                + "{\"type\":\"turn.failed\",\"error\":{\"codex_error_info\":\"" + errorInfo + "\",\"message\":\"" + message + "\"}}\n",
+                ""),
+        };
+        await using var log = TestRunLogs.CreateLog();
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => new CodexCliDriver(runner).RunAsync(
+            new AgentRunRequest(AgentFacade.CodexAgent, "hello", Path.GetTempPath(), null, null),
+            log, onStdoutLine: null, CancellationToken.None));
+
+        var info = CliJson.CreateFailure(failure);
+        Assert.NotEqual(AgentFailureKind.UsageLimit, info.Kind);
+    }
+
+    [Fact]
+    public async Task CodexEmptyStdoutUsageLimitLeavesWorkStateIndeterminate()
+    {
+        var runner = new RecordingProcessRunner
+        {
+            Result = new ProcessRunResult(1, "", "Error: You have hit your usage limit."),
+        };
+        await using var log = TestRunLogs.CreateLog();
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => new CodexCliDriver(runner).RunAsync(
+            new AgentRunRequest(AgentFacade.CodexAgent, "hello", Path.GetTempPath(), null, null),
+            log, onStdoutLine: null, CancellationToken.None));
+
+        var info = CliJson.CreateFailure(failure);
+        Assert.Equal(AgentFailureKind.UsageLimit, info.Kind);
+        Assert.Null(info.WorkState);
     }
 }
 
@@ -1948,6 +2038,106 @@ public class GitHubCopilotDriverTests
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => RunAsync(runner));
         Assert.Contains("exited with code 2", ex.Message, StringComparison.Ordinal);
         Assert.Contains("err", ex.Message, StringComparison.Ordinal);
+        Assert.Null(CliJson.CreateFailure(ex).WorkState);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(0)]
+    public async Task CopilotQuotaExceededBeforeWorkMarksNotStarted(int exitCode)
+    {
+        var runner = new RecordingProcessRunner
+        {
+            Result = new ProcessRunResult(
+                exitCode,
+                """
+                {"type":"session.start","data":{"sessionId":"11111111-1111-1111-1111-111111111111"}}
+                {"type":"session.error","data":{"errorType":"quota_exceeded","message":"You have exceeded your premium request quota."}}
+                {"type":"result","sessionId":"11111111-1111-1111-1111-111111111111","exitCode":1,"usage":{"codeChanges":{"linesAdded":0,"linesRemoved":0,"filesModified":[]}}}
+                """,
+                ""),
+        };
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => RunAsync(runner));
+        var info = CliJson.CreateFailure(ex);
+        Assert.Equal(AgentFailureKind.UsageLimit, info.Kind);
+        Assert.Equal(AgentWorkState.NotStarted, info.WorkState);
+    }
+
+    [Fact]
+    public async Task CopilotQuotaExceededAfterToolStartMarksStarted()
+    {
+        var runner = new RecordingProcessRunner
+        {
+            Result = new ProcessRunResult(
+                1,
+                """
+                {"type":"session.start","data":{"sessionId":"11111111-1111-1111-1111-111111111111"}}
+                {"type":"tool.execution_start","data":{"toolName":"shell"}}
+                {"type":"session.error","data":{"errorType":"quota_exceeded","message":"Quota exceeded."}}
+                {"type":"result","sessionId":"11111111-1111-1111-1111-111111111111","exitCode":1}
+                """,
+                ""),
+        };
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => RunAsync(runner));
+        var info = CliJson.CreateFailure(ex);
+        Assert.Equal(AgentFailureKind.UsageLimit, info.Kind);
+        Assert.Equal(AgentWorkState.Started, info.WorkState);
+    }
+
+    [Fact]
+    public async Task CopilotCodeChangesWithoutToolEventMarksStarted()
+    {
+        var runner = new RecordingProcessRunner
+        {
+            Result = new ProcessRunResult(
+                1,
+                """
+                {"type":"session.error","data":{"errorType":"quota_exceeded","message":"Quota exceeded."}}
+                {"type":"result","sessionId":"11111111-1111-1111-1111-111111111111","exitCode":1,"usage":{"codeChanges":{"linesAdded":3,"linesRemoved":0,"filesModified":["a.txt"]}}}
+                """,
+                ""),
+        };
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => RunAsync(runner));
+        var info = CliJson.CreateFailure(ex);
+        Assert.Equal(AgentFailureKind.UsageLimit, info.Kind);
+        Assert.Equal(AgentWorkState.Started, info.WorkState);
+    }
+
+    [Theory]
+    [InlineData("query", "Execution failed: Model \"hydro\" is not available.", 0)]
+    [InlineData("model_call", "Too Many Requests (429): rate limit", 429)]
+    public async Task CopilotModelUnavailableOrRateLimitIsNotUsageLimit(string errorType, string message, int statusCode)
+    {
+        var statusProp = statusCode > 0 ? ",\"statusCode\":" + statusCode : string.Empty;
+        var runner = new RecordingProcessRunner
+        {
+            Result = new ProcessRunResult(
+                1,
+                "{\"type\":\"session.error\",\"data\":{\"errorType\":\"" + errorType + "\",\"message\":" + JsonSerializer.Serialize(message) + statusProp + "}}\n"
+                + "{\"type\":\"result\",\"sessionId\":\"11111111-1111-1111-1111-111111111111\",\"exitCode\":1}\n",
+                ""),
+        };
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => RunAsync(runner));
+        var info = CliJson.CreateFailure(ex);
+        Assert.NotEqual(AgentFailureKind.UsageLimit, info.Kind);
+    }
+
+    [Fact]
+    public async Task CopilotEmptyStdoutQuotaErrorLeavesWorkStateIndeterminate()
+    {
+        var runner = new RecordingProcessRunner
+        {
+            Result = new ProcessRunResult(1, "", "Error: You have exceeded your premium request quota."),
+        };
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => RunAsync(runner));
+        var info = CliJson.CreateFailure(ex);
+        Assert.Equal(AgentFailureKind.UsageLimit, info.Kind);
+        Assert.Null(info.WorkState);
     }
 
     [Fact]

@@ -75,6 +75,7 @@ public static class McpPublicContract
         + "Does not start, restart, or cancel work. "
         + "Use this for explicit status checks, recovery, or diagnosis. "
         + "A failed snapshot includes a stable failure object when available; it is distinct from a wait timeout or a lost response. "
+        + "failure.kind may be usage_limit when Codex CLI or GitHub Copilot CLI explicitly reports usage/quota/spend exhaustion (generic 429 or rate limits are excluded), and failure.workState is not_started or started only when structured evidence confirms it (omitted when indeterminate). "
         + "For failed or cancelled local CLI jobs, an omitted recovery means no session id was confirmed, recovery.status='bound' exposes a confirmed recovery.sessionId for user-requested continuation with a new request_id, and recovery.status='unavailable' reports run-log inspection failures via recovery.reason without inventing an id. "
         + "observedOutput is response text observed before failure or cancellation (scope all) or while running (scope latest_message); it is not a result. A running grok-build snapshot may include attention. "
         + "Do not poll this tool at a short interval to wait for a long-running worker; use wait_agent_job instead.";
