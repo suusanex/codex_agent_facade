@@ -33,8 +33,7 @@ public static class AgentCli
             error: "The CLI reads one JSON request from stdin and does not accept arguments.",
             failure: new AgentJobFailure(
                 "invalid_request",
-                "The CLI reads one JSON request from stdin and does not accept arguments.",
-                WorkState: AgentWorkState.NotStarted)));
+                "The CLI reads one JSON request from stdin and does not accept arguments.")));
         return ExitInvalidRequest;
     }
 
@@ -246,10 +245,7 @@ public static class AgentCli
             AgentJobStatus.Failed,
             result: null,
             error: summary,
-            failure: new AgentJobFailure(
-                "invalid_request",
-                CliJson.FailureSummary(summary),
-                WorkState: AgentWorkState.NotStarted));
+            failure: new AgentJobFailure("invalid_request", CliJson.FailureSummary(summary)));
     }
 
     private static AgentCliResponse InvalidFromException(Exception exception)
@@ -262,8 +258,7 @@ public static class AgentCli
                 null,
                 exception.Data[CliJson.FailureRunIdKey] as string,
                 exception.Data[CliJson.FailureEventsLogPathKey] as string,
-                exception.Data[CliJson.FailureTextLogPathKey] as string,
-                exception.Data[CliJson.FailureWorkStateKey] as string ?? AgentWorkState.NotStarted);
+                exception.Data[CliJson.FailureTextLogPathKey] as string);
         return Response(
             AgentJobStatus.Failed,
             result: null,

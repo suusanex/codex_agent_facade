@@ -64,7 +64,7 @@ CLIに `CODEX_AGENT_FACADE_TOKEN` は不要である。tokenは常駐MCPホス�
 
 `failure.kind` はMCPと同じ `process_start_failed`、`non_zero_exit`、`output_parse_failed`、`option_not_applied`、`session_mismatch`、`facade_interrupted`、`internal_error`（Grok Build の `grok_incomplete_background_wait`、`grok_internal_state_indeterminate` を含む）に加え、CLIでは `invalid_request`、`timeout`、`cancelled`、および Codex CLI / GitHub Copilot CLI が明示的な利用上限・クォータ・クレジット・spend/budget 上限エラーを返したときの `usage_limit` を使う。一般的な HTTP 429、`rate_limit_exceeded` / `rate_limit` 単体、モデル未提供、認証・設定・通信エラー、タイムアウトは `usage_limit` にしない。
 
-`failure.workState` は確認できた作業着手状態（`not_started` または `started`）を示し、根拠が不足して確定できない場合は省略（JSON 上 `null` 非出力）する。起動前拒否（`invalid_request` および GitHub Copilot の `config_invalid`）ならびに起動自体が失敗した Codex / GitHub Copilot の `process_start_failed` は `not_started` を返す。Codex CLI / GitHub Copilot CLI の実行中エラーでは、実作業イベント（Codex の `item.started/updated/completed` における `command_execution` / `file_change` / `mcp_tool_call` / `agent_message` 等、Copilot の `tool.*` / `assistant.tool_call*` / `model.tool_execution` / `toolRequests` / アシスタント応答本文 / `result.usage.codeChanges`）が観測されていれば `started` とし、JSON 破損がなく構造化拒否イベント（Codex の `turn.failed` / `error`、Copilot の `session.error` / `model.call_failure`）を実際に受信しかつ実作業イベントがゼロの場合のみ `not_started` とする。stdout が空で stderr にのみ利用上限エラーがあるケース、JSON 破損、構造化拒否イベント不在の非ゼロ終了は未着手を確定できないため `workState` を省略する。`summary` は改行を除いた最大512文字で、secret redactionを通す。失敗時の `summary` には、MCPと同様に短いstderr抜粋が含まれることがある。stream全文はrun log側である。
+`summary` は改行を除いた最大512文字で、secret redactionを通す。失敗時の `summary` には、MCPと同様に短いstderr抜粋が含まれることがある。stream全文はrun log側である。
 
 PowerShellからの起動例:
 

@@ -196,7 +196,7 @@ public sealed class GitHubCopilotDriver
         catch (ProcessStartException ex)
         {
             CliJson.TraceException(ex);
-            CliJson.MarkFailure(ex, "process_start_failed", workState: AgentWorkState.NotStarted);
+            CliJson.MarkFailure(ex, "process_start_failed");
             throw;
         }
         catch (Exception ex)
@@ -211,7 +211,6 @@ public sealed class GitHubCopilotDriver
             var failureKind = accumulator.IsUsageLimit(processResult.StandardError)
                 ? AgentFailureKind.UsageLimit
                 : "non_zero_exit";
-            var workState = accumulator.ResolveWorkState();
             var errorDetail = accumulator.PrimaryErrorMessage is null
                 ? string.Empty
                 : $" reason: {accumulator.PrimaryErrorMessage}";
@@ -222,8 +221,7 @@ public sealed class GitHubCopilotDriver
                 failure,
                 failureKind,
                 $"GitHub Copilot CLI exited with code {processResult.ExitCode}.{errorDetail} stderr: {processResult.StandardError}",
-                processResult.ExitCode,
-                workState);
+                processResult.ExitCode);
             CliJson.TraceException(failure);
             throw failure;
         }
@@ -238,8 +236,7 @@ public sealed class GitHubCopilotDriver
             CliJson.TraceException(ex);
             CliJson.MarkFailureIfMissing(
                 ex,
-                accumulator.FailureKind ?? "output_parse_failed",
-                workState: accumulator.FailureWorkState);
+                accumulator.FailureKind ?? "output_parse_failed");
             throw;
         }
         return new AgentRunResult(
@@ -298,11 +295,7 @@ public sealed class GitHubCopilotDriver
         catch (Exception ex)
         {
             var failure = new InvalidOperationException("Failed to load GitHub Copilot settings from the facade config.", ex);
-            CliJson.MarkFailure(
-                failure,
-                "config_invalid",
-                "Facade config for github-copilot is invalid: " + ex.Message,
-                workState: AgentWorkState.NotStarted);
+            CliJson.MarkFailure(failure, "config_invalid", "Facade config for github-copilot is invalid: " + ex.Message);
             CliJson.TraceException(failure);
             throw failure;
         }
@@ -435,9 +428,7 @@ internal sealed class GitHubCopilotStreamAccumulator
     private string? _sessionId;
     private int _jsonLineCount;
     private bool _sawNonWhitespace;
-    private bool _sawJsonError;
-    private bool _sawStructuredRejection;
-    private bool _sawWorkActivity;
+    private bool _sawStructuredError;
     private JsonException? _lastJsonError;
     private bool _insideAssistantTurn;
     private bool _sawCompleteAssistantTurn;
@@ -447,7 +438,6 @@ internal sealed class GitHubCopilotStreamAccumulator
 
     public string? PrimaryErrorMessage => _errorMessages.FirstOrDefault();
     public string? FailureKind { get; private set; }
-    public string? FailureWorkState { get; private set; }
 
     public GitHubCopilotStreamAccumulator(IAgentRunLog runLog)
     {
@@ -470,7 +460,6 @@ internal sealed class GitHubCopilotStreamAccumulator
         catch (JsonException ex)
         {
             _lastJsonError = ex;
-            _sawJsonError = true;
             CliJson.TraceException(ex);
             NoteSession(CliJson.FindCopilotResumeHint(line));
             _runLog.WriteProcessLine("stdout", line);
@@ -479,7 +468,6 @@ internal sealed class GitHubCopilotStreamAccumulator
 
         if (root.ValueKind != JsonValueKind.Object)
         {
-            _sawJsonError = true;
             NoteSession(CliJson.FindCopilotResumeHint(line));
             _runLog.WriteProcessLine("stdout", line);
             return;
@@ -488,15 +476,10 @@ internal sealed class GitHubCopilotStreamAccumulator
         _jsonLineCount++;
         NoteSession(CliJson.FindExplicitSessionId(root) ?? CliJson.FindCopilotResumeHint(line));
         var type = CliJson.FindFirstString(root, "type") ?? "unknown";
-        if (IsWorkEvent(type, root))
-        {
-            _sawWorkActivity = true;
-        }
-
         if (string.Equals(type, "session.error", StringComparison.OrdinalIgnoreCase)
             || string.Equals(type, "model.call_failure", StringComparison.OrdinalIgnoreCase))
         {
-            _sawStructuredRejection = true;
+            _sawStructuredError = true;
             RecordStructuredError(root);
         }
 
@@ -514,7 +497,6 @@ internal sealed class GitHubCopilotStreamAccumulator
         _runLog.WriteAgentEvent(type, root, GitHubCopilotHumanSummary.Format(type, root, assistantText));
         if (!string.IsNullOrWhiteSpace(assistantText))
         {
-            _sawWorkActivity = true;
             _texts.Add(assistantText);
             if (_insideAssistantTurn)
             {
@@ -543,10 +525,6 @@ internal sealed class GitHubCopilotStreamAccumulator
         if (GitHubCopilotOutputParser.IsTerminalResult(type))
         {
             _sawTerminalResult = true;
-            if (HasCodeChanges(root))
-            {
-                _sawWorkActivity = true;
-            }
         }
     }
 
@@ -587,25 +565,6 @@ internal sealed class GitHubCopilotStreamAccumulator
         return ContainsUsageLimitPhrase(stderr);
     }
 
-    /// <summary>
-    /// 構造化エラーイベントを受信し、JSON 破損も作業活動もない場合のみ未着手とする。
-    /// stdout 空で stderr にのみエラーがあるケースや JSON 破損時は不明（null）を返す。
-    /// </summary>
-    public string? ResolveWorkState()
-    {
-        if (_sawWorkActivity)
-        {
-            return AgentWorkState.Started;
-        }
-
-        if (!_sawJsonError && _sawStructuredRejection)
-        {
-            return AgentWorkState.NotStarted;
-        }
-
-        return null;
-    }
-
     private void RecordStructuredError(JsonElement root)
     {
         var source = CliJson.TryGetPropertyIgnoreCase(root, "data", out var data) && data.ValueKind == JsonValueKind.Object
@@ -627,68 +586,6 @@ internal sealed class GitHubCopilotStreamAccumulator
         {
             _errorStatusCodes.Add(rootStatusCode);
         }
-    }
-
-    private static bool IsWorkEvent(string type, JsonElement root)
-    {
-        if (type.StartsWith("tool.", StringComparison.OrdinalIgnoreCase)
-            || type.StartsWith("assistant.tool_call", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(type, "model.tool_execution", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(type, "tool_call", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(type, "tool_result", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(type, "tool", StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
-        if (string.Equals(type, "assistant.message", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(type, "model.message", StringComparison.OrdinalIgnoreCase))
-        {
-            var payload = CliJson.TryGetPropertyIgnoreCase(root, "data", out var data) && data.ValueKind == JsonValueKind.Object
-                ? data
-                : root;
-            if (CliJson.TryGetPropertyIgnoreCase(payload, "toolRequests", out var toolRequests)
-                && toolRequests.ValueKind == JsonValueKind.Array
-                && toolRequests.GetArrayLength() > 0)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static bool HasCodeChanges(JsonElement root)
-    {
-        if (!CliJson.TryGetPropertyIgnoreCase(root, "usage", out var usage) || usage.ValueKind != JsonValueKind.Object)
-        {
-            return false;
-        }
-
-        if (!CliJson.TryGetPropertyIgnoreCase(usage, "codeChanges", out var changes) || changes.ValueKind != JsonValueKind.Object)
-        {
-            return false;
-        }
-
-        if (CliJson.TryGetPropertyIgnoreCase(changes, "linesAdded", out var added)
-            && added.ValueKind == JsonValueKind.Number
-            && added.TryGetInt64(out var addedCount)
-            && addedCount > 0)
-        {
-            return true;
-        }
-
-        if (CliJson.TryGetPropertyIgnoreCase(changes, "linesRemoved", out var removed)
-            && removed.ValueKind == JsonValueKind.Number
-            && removed.TryGetInt64(out var removedCount)
-            && removedCount > 0)
-        {
-            return true;
-        }
-
-        return CliJson.TryGetPropertyIgnoreCase(changes, "filesModified", out var files)
-            && files.ValueKind == JsonValueKind.Array
-            && files.GetArrayLength() > 0;
     }
 
     private static void AddIfText(List<string> target, string? value)
@@ -749,20 +646,17 @@ internal sealed class GitHubCopilotStreamAccumulator
                 _lastJsonError);
         }
 
-        if (_sawStructuredRejection && IsUsageLimit())
+        if (IsUsageLimit())
         {
             FailureKind = AgentFailureKind.UsageLimit;
-            FailureWorkState = ResolveWorkState();
             throw new InvalidOperationException(
                 "GitHub Copilot CLI reported a usage limit error: " + (PrimaryErrorMessage ?? "usage limit exceeded"));
         }
 
         if (_texts.Count == 0)
         {
-            if (_sawStructuredRejection)
+            if (_sawStructuredError)
             {
-                FailureKind = IsUsageLimit() ? AgentFailureKind.UsageLimit : "output_parse_failed";
-                FailureWorkState = ResolveWorkState();
                 throw new InvalidOperationException(
                     "GitHub Copilot CLI reported an error without assistant text: " + (PrimaryErrorMessage ?? "unknown error"));
             }

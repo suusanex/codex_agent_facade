@@ -66,7 +66,7 @@ public sealed class CodexCliDriver
         catch (ProcessStartException ex)
         {
             CliJson.TraceException(ex);
-            CliJson.MarkFailure(ex, "process_start_failed", workState: AgentWorkState.NotStarted);
+            CliJson.MarkFailure(ex, "process_start_failed");
             throw;
         }
         catch (Exception ex)
@@ -81,7 +81,6 @@ public sealed class CodexCliDriver
             var failureKind = accumulator.IsUsageLimit(processResult.StandardError)
                 ? AgentFailureKind.UsageLimit
                 : "non_zero_exit";
-            var workState = accumulator.ResolveWorkState();
             var terminalDetail = accumulator.TerminalFailure is null
                 ? string.Empty
                 : $" reason: {accumulator.TerminalFailure}";
@@ -91,8 +90,7 @@ public sealed class CodexCliDriver
                 failure,
                 failureKind,
                 $"Codex CLI exited with code {processResult.ExitCode}.{terminalDetail} stderr: {processResult.StandardError}",
-                processResult.ExitCode,
-                workState);
+                processResult.ExitCode);
             CliJson.TraceException(failure);
             throw failure;
         }
@@ -108,8 +106,7 @@ public sealed class CodexCliDriver
             CliJson.MarkFailureIfMissing(
                 ex,
                 accumulator.FailureKind ?? "output_parse_failed",
-                ex.Message,
-                workState: accumulator.FailureWorkState);
+                ex.Message);
             throw;
         }
 
@@ -223,21 +220,6 @@ internal sealed class CodexJsonlAccumulator
         "organization_usage_limit_exceeded",
     ];
 
-    private static readonly HashSet<string> WorkItemTypes = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "command_execution",
-        "file_change",
-        "mcp_tool_call",
-        "tool_call",
-        "function_call_output",
-        "web_search",
-        "collab_tool_call",
-        "sub_agent_activity",
-        "hook_prompt",
-        "agent_message",
-        "todo_list",
-    };
-
     private readonly IAgentRunLog _runLog;
     private readonly List<string> _assistantMessages = [];
     private readonly List<string> _terminalErrorCodes = [];
@@ -245,13 +227,9 @@ internal sealed class CodexJsonlAccumulator
     private readonly bool _fastRequested;
     private string? _sessionId;
     private bool _sawTurnCompleted;
-    private bool _sawJsonError;
-    private bool _sawStructuredRejection;
-    private bool _sawWorkActivity;
     private string? _terminalFailure;
     private string? _unsupportedPriorityWarning;
     public string? FailureKind { get; private set; }
-    public string? FailureWorkState { get; private set; }
     public string? TerminalFailure => _terminalFailure;
     private Exception? _lastJsonError;
 
@@ -277,14 +255,12 @@ internal sealed class CodexJsonlAccumulator
         {
             CliJson.TraceException(ex);
             _lastJsonError = ex;
-            _sawJsonError = true;
             _runLog.WriteProcessLine("stdout", line);
             return;
         }
 
         if (root.ValueKind != JsonValueKind.Object)
         {
-            _sawJsonError = true;
             _runLog.WriteProcessLine("stdout", line);
             _terminalFailure = "Codex CLI output contained a non-object JSON event.";
             return;
@@ -292,35 +268,25 @@ internal sealed class CodexJsonlAccumulator
 
         var type = GetString(root, "type") ?? "unknown";
         NoteSession(GetString(root, "thread_id") ?? GetString(root, "threadId"));
-        if (string.Equals(type, "item.started", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(type, "item.updated", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(type, "item.completed", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(type, "item.completed", StringComparison.OrdinalIgnoreCase))
         {
             var item = GetProperty(root, "item");
             if (item is { ValueKind: JsonValueKind.Object })
             {
                 var itemType = GetString(item.Value, "type");
-                if (itemType is not null && WorkItemTypes.Contains(itemType))
+                if (string.Equals(itemType, "agent_message", StringComparison.OrdinalIgnoreCase))
                 {
-                    _sawWorkActivity = true;
+                    var text = ReadMessageText(item.Value);
+                    if (!string.IsNullOrEmpty(text))
+                    {
+                        _assistantMessages.Add(text);
+                    }
                 }
-
-                if (string.Equals(type, "item.completed", StringComparison.OrdinalIgnoreCase))
+                else if (_fastRequested
+                    && string.Equals(itemType, "error", StringComparison.OrdinalIgnoreCase)
+                    && IsUnsupportedPriorityWarning(GetString(item.Value, "message")))
                 {
-                    if (string.Equals(itemType, "agent_message", StringComparison.OrdinalIgnoreCase))
-                    {
-                        var text = ReadMessageText(item.Value);
-                        if (!string.IsNullOrEmpty(text))
-                        {
-                            _assistantMessages.Add(text);
-                        }
-                    }
-                    else if (_fastRequested
-                        && string.Equals(itemType, "error", StringComparison.OrdinalIgnoreCase)
-                        && IsUnsupportedPriorityWarning(GetString(item.Value, "message")))
-                    {
-                        _unsupportedPriorityWarning = GetString(item.Value, "message");
-                    }
+                    _unsupportedPriorityWarning = GetString(item.Value, "message");
                 }
             }
         }
@@ -331,7 +297,6 @@ internal sealed class CodexJsonlAccumulator
         else if (string.Equals(type, "turn.failed", StringComparison.OrdinalIgnoreCase)
             || string.Equals(type, "error", StringComparison.OrdinalIgnoreCase))
         {
-            _sawStructuredRejection = true;
             RecordTerminalError(root, type);
         }
 
@@ -361,25 +326,6 @@ internal sealed class CodexJsonlAccumulator
         return ContainsUsageLimitPhrase(stderr);
     }
 
-    /// <summary>
-    /// 構造化イベント上で拒否と作業ゼロの両方が確認できた場合のみ未着手とする。
-    /// stdout 空で stderr にのみエラーがあるケースや JSON 破損時は不明（null）を返す。
-    /// </summary>
-    public string? ResolveWorkState()
-    {
-        if (_sawWorkActivity)
-        {
-            return AgentWorkState.Started;
-        }
-
-        if (!_sawJsonError && _sawStructuredRejection)
-        {
-            return AgentWorkState.NotStarted;
-        }
-
-        return null;
-    }
-
     public ParsedCliOutput Complete()
     {
         if (_lastJsonError is not null)
@@ -390,7 +336,6 @@ internal sealed class CodexJsonlAccumulator
         if (_terminalFailure is not null)
         {
             FailureKind = IsUsageLimit() ? AgentFailureKind.UsageLimit : "output_parse_failed";
-            FailureWorkState = ResolveWorkState();
             throw new InvalidOperationException("Codex CLI reported a failed turn: " + _terminalFailure);
         }
 
