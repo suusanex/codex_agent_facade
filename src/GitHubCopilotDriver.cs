@@ -749,6 +749,14 @@ internal sealed class GitHubCopilotStreamAccumulator
                 _lastJsonError);
         }
 
+        if (_sawStructuredRejection && IsUsageLimit())
+        {
+            FailureKind = AgentFailureKind.UsageLimit;
+            FailureWorkState = ResolveWorkState();
+            throw new InvalidOperationException(
+                "GitHub Copilot CLI reported a usage limit error: " + (PrimaryErrorMessage ?? "usage limit exceeded"));
+        }
+
         if (_texts.Count == 0)
         {
             if (_sawStructuredRejection)
