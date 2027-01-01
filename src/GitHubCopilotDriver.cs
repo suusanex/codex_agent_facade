@@ -397,25 +397,27 @@ internal sealed class GitHubCopilotStreamAccumulator
         "exceeded your quota",
         "exceeded your copilot",
         "exceeded your premium request",
-        "premium request limit",
-        "premium requests allowance",
+        "premium request limit reached",
+        "premium request limit exceeded",
+        "premium requests allowance exhausted",
+        "premium requests allowance exceeded",
         "out of premium requests",
         "hit your usage limit",
         "usage limit reached",
         "usage limit exceeded",
         "allowance exceeded",
         "insufficient_quota",
-        "billing limit",
-        "spend limit",
-    ];
-
-    private static readonly string[] PaymentRequiredLimitKeywords =
-    [
-        "quota",
-        "limit",
-        "allowance",
-        "credit",
-        "billing",
+        "billing limit reached",
+        "billing limit exceeded",
+        "reached your billing limit",
+        "exceeded your billing limit",
+        "spend limit reached",
+        "spend limit exceeded",
+        "reached your spend limit",
+        "exceeded your spend limit",
+        "credit exhausted",
+        "credits exhausted",
+        "out of credits",
     ];
 
     private readonly IAgentRunLog _runLog;
@@ -424,7 +426,6 @@ internal sealed class GitHubCopilotStreamAccumulator
     private readonly List<string> _currentTurn = [];
     private readonly List<string> _errorCodes = [];
     private readonly List<string> _errorMessages = [];
-    private readonly List<int> _errorStatusCodes = [];
     private string? _sessionId;
     private int _jsonLineCount;
     private bool _sawNonWhitespace;
@@ -546,22 +547,6 @@ internal sealed class GitHubCopilotStreamAccumulator
             }
         }
 
-        if (_errorStatusCodes.Contains(402))
-        {
-            foreach (var message in _errorMessages)
-            {
-                if (ContainsPaymentLimitKeyword(message))
-                {
-                    return true;
-                }
-            }
-
-            if (ContainsPaymentLimitKeyword(stderr))
-            {
-                return true;
-            }
-        }
-
         return ContainsUsageLimitPhrase(stderr);
     }
 
@@ -574,18 +559,6 @@ internal sealed class GitHubCopilotStreamAccumulator
         AddIfText(_errorCodes, CliJson.FindFirstString(root, "errorType", "code"));
         AddIfText(_errorMessages, CliJson.FindFirstString(source, "message", "error"));
         AddIfText(_errorMessages, CliJson.FindFirstString(root, "message", "error"));
-        if (CliJson.TryGetPropertyIgnoreCase(source, "statusCode", out var statusElement)
-            && statusElement.ValueKind == JsonValueKind.Number
-            && statusElement.TryGetInt32(out var statusCode))
-        {
-            _errorStatusCodes.Add(statusCode);
-        }
-        else if (CliJson.TryGetPropertyIgnoreCase(root, "statusCode", out var rootStatus)
-            && rootStatus.ValueKind == JsonValueKind.Number
-            && rootStatus.TryGetInt32(out var rootStatusCode))
-        {
-            _errorStatusCodes.Add(rootStatusCode);
-        }
     }
 
     private static void AddIfText(List<string> target, string? value)
@@ -606,24 +579,6 @@ internal sealed class GitHubCopilotStreamAccumulator
         foreach (var phrase in UsageLimitPhrases)
         {
             if (text.Contains(phrase, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static bool ContainsPaymentLimitKeyword(string? text)
-    {
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            return false;
-        }
-
-        foreach (var keyword in PaymentRequiredLimitKeywords)
-        {
-            if (text.Contains(keyword, StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }

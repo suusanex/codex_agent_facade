@@ -2039,7 +2039,10 @@ public class GitHubCopilotDriverTests
     [Theory]
     [InlineData("query", "Execution failed: Model \"hydro\" is not available.", 0)]
     [InlineData("model_call", "Too Many Requests (429): rate limit", 429)]
-    public async Task CopilotModelUnavailableOrRateLimitIsNotUsageLimit(string errorType, string message, int statusCode)
+    [InlineData("payment_required", "A billing account is required.", 402)]
+    [InlineData("payment_required", "A credit card is required.", 402)]
+    [InlineData("payment_required", "Set a spend limit in billing settings.", 402)]
+    public async Task CopilotGenericFailuresAreNotUsageLimits(string errorType, string message, int statusCode)
     {
         var statusProp = statusCode > 0 ? ",\"statusCode\":" + statusCode : string.Empty;
         var runner = new RecordingProcessRunner
@@ -2054,6 +2057,23 @@ public class GitHubCopilotDriverTests
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => RunAsync(runner));
         var info = CliJson.CreateFailure(ex);
         Assert.NotEqual(AgentFailureKind.UsageLimit, info.Kind);
+    }
+
+    [Theory]
+    [InlineData("Copilot credits exhausted.")]
+    [InlineData("You have reached your spend limit.")]
+    public async Task CopilotPaymentRequiredWithExplicitExhaustionIsClassified(string message)
+    {
+        var runner = new RecordingProcessRunner
+        {
+            Result = new ProcessRunResult(
+                1,
+                "{\"type\":\"session.error\",\"data\":{\"errorType\":\"payment_required\",\"statusCode\":402,\"message\":" + JsonSerializer.Serialize(message) + "}}\n",
+                ""),
+        };
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => RunAsync(runner));
+        Assert.Equal(AgentFailureKind.UsageLimit, CliJson.CreateFailure(ex).Kind);
     }
 
     [Fact]
