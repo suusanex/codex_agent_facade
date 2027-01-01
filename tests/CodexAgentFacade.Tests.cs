@@ -2141,6 +2141,27 @@ public class GitHubCopilotDriverTests
     }
 
     [Fact]
+    public async Task CopilotZeroExitUsageLimitAfterAssistantTextFailsAsStarted()
+    {
+        var runner = new RecordingProcessRunner
+        {
+            Result = new ProcessRunResult(
+                0,
+                """
+                {"type":"assistant.message","data":{"content":"Working on it..."}}
+                {"type":"session.error","data":{"errorType":"quota_exceeded","message":"Quota exceeded."}}
+                {"type":"result","sessionId":"11111111-1111-1111-1111-111111111111","exitCode":0}
+                """,
+                ""),
+        };
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => RunAsync(runner));
+        var info = CliJson.CreateFailure(ex);
+        Assert.Equal(AgentFailureKind.UsageLimit, info.Kind);
+        Assert.Equal(AgentWorkState.Started, info.WorkState);
+    }
+
+    [Fact]
     public async Task InvalidJsonlThrows()
     {
         var runner = new RecordingProcessRunner
