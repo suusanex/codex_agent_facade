@@ -4554,6 +4554,9 @@ public class ProcessRunnerTests
         var launch = WindowsCmd.BuildCommandWithEnvironment(
             @"C:\tools\copilot.cmd",
             ["--prompt", "foo&whoami", "--output-format", "json"]);
+        Assert.StartsWith("\"", launch.Command, StringComparison.Ordinal);
+        Assert.Contains("chcp.com\"", launch.Command, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(" 65001 <nul >nul && \"C:\\tools\\copilot.cmd\"", launch.Command, StringComparison.Ordinal);
         Assert.Contains("\"--prompt\"", launch.Command, StringComparison.Ordinal);
         Assert.Contains("\"foo&whoami\"", launch.Command, StringComparison.Ordinal);
         Assert.Single(launch.EnvironmentVariables);
@@ -4926,86 +4929,193 @@ public class ProcessRunnerTests
     }
 
     [Fact]
-    public void DecodesStrictUtf8AndInjectedOemEncoding()
-    {
-        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-        var provider = new StubProcessEncodingProvider(Encoding.GetEncoding(
-            932,
-            EncoderFallback.ExceptionFallback,
-            DecoderFallback.ExceptionFallback));
-        Assert.Equal("日本語", StderrDecoder.Decode(
-            Encoding.UTF8.GetBytes("日本語"),
-            windowsCmdWrapper: false,
-            provider));
-        Assert.Equal("日本語", StderrDecoder.Decode(
-            provider.Encoding.GetBytes("日本語"),
-            windowsCmdWrapper: true,
-            provider));
-    }
-
-    [Fact]
-    public void WindowsCmdWrapperUsesOemForUtf8AmbiguousBytes()
-    {
-        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-        var provider = new StubProcessEncodingProvider(Encoding.GetEncoding(
-            932,
-            EncoderFallback.ExceptionFallback,
-            DecoderFallback.ExceptionFallback));
-        var bytes = Convert.FromHexString("EAA3A1");
-
-        Assert.Equal("凜｡", StderrDecoder.Decode(bytes, windowsCmdWrapper: true, provider));
-    }
-
-    [Fact]
-    public void RejectsBytesThatAreInvalidInBothEncodings()
-    {
-        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-        var provider = new StubProcessEncodingProvider(Encoding.GetEncoding(
-            932,
-            EncoderFallback.ExceptionFallback,
-            DecoderFallback.ExceptionFallback));
-        Assert.Throws<DecoderFallbackException>(() => StderrDecoder.Decode(
-            [0x81],
-            windowsCmdWrapper: true,
-            provider));
-    }
-
-    [Fact]
-    public void RejectsInvalidUtf8ForNonWrapper()
-    {
-        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-        var provider = new StubProcessEncodingProvider(Encoding.GetEncoding(
-            932,
-            EncoderFallback.ExceptionFallback,
-            DecoderFallback.ExceptionFallback));
-        Assert.Throws<DecoderFallbackException>(() => StderrDecoder.Decode(
-            [0xFF],
-            windowsCmdWrapper: false,
-            provider));
-    }
-
-    [Fact]
-    public void PropagatesOemDecodeFailure()
-    {
-        var expected = new InvalidOperationException("OEM decode failed.");
-        var provider = new ThrowingProcessEncodingProvider(expected);
-        var actual = Assert.Throws<InvalidOperationException>(() => StderrDecoder.Decode(
-            [0xFF],
-            windowsCmdWrapper: true,
-            provider));
-        Assert.Same(expected, actual);
-    }
-
-    [Fact]
-    public void WindowsOemEncodingIsCached()
+    public async Task WindowsCmdAlignsConsoleToUtf8ForChildAndCmdStderr()
     {
         if (!OperatingSystem.IsWindows())
         {
             return;
         }
 
-        var provider = new SystemProcessEncodingProvider();
-        Assert.Same(provider.GetWindowsOemEncoding(), provider.GetWindowsOemEncoding());
+        var directory = Directory.CreateTempSubdirectory("caf cmd utf8 ").FullName;
+        try
+        {
+            var helperSource = Path.Combine(directory, "codex-helper.cs");
+            var capturedStdin = Path.Combine(directory, "captured-stdin.txt");
+            await File.WriteAllTextAsync(
+                helperSource,
+                """
+                #:property TargetFramework=net10.0
+                using System.Text;
+                Console.InputEncoding = new UTF8Encoding(false);
+                Console.OutputEncoding = new UTF8Encoding(false);
+                var stdin = await Console.In.ReadToEndAsync();
+                await File.WriteAllTextAsync(args[0], stdin, new UTF8Encoding(false));
+                // 14バイトのUTF-8（index 13 が 0x9D）をstderrへ出し、CP932厳格デコード再発を防ぐ。
+                var utf8Line = Encoding.UTF8.GetBytes("# 検証方針\n");
+                await Console.OpenStandardError().WriteAsync(utf8Line);
+                await Console.OpenStandardError().FlushAsync();
+                Console.WriteLine("{\"type\":\"thread.started\",\"thread_id\":\"thread-utf8-check\"}");
+                Console.WriteLine("{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"ok\"}}");
+                Console.WriteLine("{\"type\":\"turn.completed\"}");
+                """,
+                new UTF8Encoding(false));
+
+            var helperBin = Path.Combine(directory, "bin");
+            var publishInfo = new ProcessStartInfo("dotnet")
+            {
+                WorkingDirectory = directory,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+            foreach (var arg in new[] { "publish", helperSource, "-o", helperBin, "--nologo" })
+            {
+                publishInfo.ArgumentList.Add(arg);
+            }
+
+            using (var publish = Process.Start(publishInfo) ?? throw new InvalidOperationException("Failed to publish helper."))
+            {
+                var pubOut = await publish.StandardOutput.ReadToEndAsync();
+                var pubErr = await publish.StandardError.ReadToEndAsync();
+                await publish.WaitForExitAsync();
+                Assert.True(publish.ExitCode == 0, $"dotnet publish failed ({publish.ExitCode}): {pubErr}\n{pubOut}");
+            }
+
+            var helperExe = Path.Combine(helperBin, "codex-helper.exe");
+            var wrapper = Path.Combine(directory, "codex.cmd");
+            await File.WriteAllTextAsync(
+                wrapper,
+                $"""
+                @ECHO off
+                GOTO start
+                :find_dp0
+                SET dp0=%~dp0
+                EXIT /b
+                :start
+                SETLOCAL
+                CALL :find_dp0
+                dir Z:\__nonexistent_caf_utf8_test__ >nul
+                SET "_prog={helperExe}"
+                endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%" "{capturedStdin}" %*
+                """,
+                new UTF8Encoding(false));
+
+            const string prompt = "原神の定期案内テスト\n# 検証方針";
+            var runner = new RedirectExecutableProcessRunner(new ProcessRunner(), wrapper);
+            await using var log = TestRunLogs.CreateLog();
+            var result = await new CodexCliDriver(runner).RunAsync(
+                new AgentRunRequest(AgentFacade.CodexAgent, prompt, directory, null, null),
+                log,
+                onStdoutLine: null,
+                CancellationToken.None);
+
+            Assert.Equal(0, result.ExitCode);
+            Assert.Equal("thread-utf8-check", result.SessionId);
+            Assert.Equal("ok", result.OutputText);
+            Assert.Equal(prompt, await File.ReadAllTextAsync(capturedStdin, new UTF8Encoding(false)));
+            var events = TestRunLogs.ReadShared(log.EventsPath);
+            Assert.Contains("\"wrapper\":\"windows-cmd\"", events, StringComparison.Ordinal);
+            var stderrLines = new List<string>();
+            foreach (var rawLine in events.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+            {
+                using var doc = JsonDocument.Parse(rawLine);
+                if (doc.RootElement.TryGetProperty("source", out var src)
+                    && src.GetString() == "process"
+                    && doc.RootElement.TryGetProperty("type", out var typ)
+                    && typ.GetString() == "stderr"
+                    && doc.RootElement.TryGetProperty("data", out var data)
+                    && data.TryGetProperty("line", out var line))
+                {
+                    stderrLines.Add(line.GetString() ?? string.Empty);
+                }
+            }
+
+            Assert.Contains("# 検証方針", stderrLines);
+            Assert.True(stderrLines.Count >= 2, "Expected both cmd error and child stderr lines.");
+        }
+        finally
+        {
+            await DeleteDirectoryWithRetryAsync(directory);
+        }
+    }
+
+    [Fact]
+    public async Task RejectsInvalidUtf8OnStderr()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var directory = Directory.CreateTempSubdirectory("caf stderr invalid ").FullName;
+        try
+        {
+            var helperSource = Path.Combine(directory, "bad-stderr.cs");
+            await File.WriteAllTextAsync(
+                helperSource,
+                """
+                #:property TargetFramework=net10.0
+                var stderr = Console.OpenStandardError();
+                stderr.Write([0x9D, (byte)'\n']);
+                stderr.Flush();
+                """,
+                new UTF8Encoding(false));
+
+            var helperBin = Path.Combine(directory, "bin");
+            var publishInfo = new ProcessStartInfo("dotnet")
+            {
+                WorkingDirectory = directory,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+            foreach (var arg in new[] { "publish", helperSource, "-o", helperBin, "--nologo" })
+            {
+                publishInfo.ArgumentList.Add(arg);
+            }
+
+            using (var publish = Process.Start(publishInfo) ?? throw new InvalidOperationException("Failed to publish helper."))
+            {
+                var pubOut = await publish.StandardOutput.ReadToEndAsync();
+                var pubErr = await publish.StandardError.ReadToEndAsync();
+                await publish.WaitForExitAsync();
+                Assert.True(publish.ExitCode == 0, $"dotnet publish failed ({publish.ExitCode}): {pubErr}\n{pubOut}");
+            }
+
+            var helperExe = Path.Combine(helperBin, "bad-stderr.exe");
+            var runner = new ProcessRunner();
+            await Assert.ThrowsAsync<DecoderFallbackException>(() => runner.RunAsync(
+                new ProcessRunRequest(helperExe, [], directory),
+                CancellationToken.None));
+        }
+        finally
+        {
+            await DeleteDirectoryWithRetryAsync(directory);
+        }
+    }
+
+    private static async Task DeleteDirectoryWithRetryAsync(string directory)
+    {
+        for (var attempt = 0; attempt < 20; attempt++)
+        {
+            if (!Directory.Exists(directory))
+            {
+                return;
+            }
+
+            try
+            {
+                Directory.Delete(directory, recursive: true);
+                return;
+            }
+            catch (Exception ex) when (attempt < 19 && ex is IOException or UnauthorizedAccessException)
+            {
+                CliJson.TraceException(ex);
+                await Task.Delay(100);
+            }
+        }
     }
 
     private static string DecodeSingleBase64Line(string standardError)
@@ -5035,33 +5145,20 @@ public class ProcessRunnerTests
     }
 }
 
-internal sealed class StubProcessEncodingProvider : IProcessEncodingProvider
+internal sealed class RedirectExecutableProcessRunner : IProcessRunner
 {
-    public StubProcessEncodingProvider(Encoding encoding)
+    private readonly IProcessRunner _inner;
+    private readonly string _executablePath;
+
+    public RedirectExecutableProcessRunner(IProcessRunner inner, string executablePath)
     {
-        Encoding = encoding;
+        _inner = inner;
+        _executablePath = executablePath;
     }
 
-    public Encoding Encoding { get; }
-
-    public Encoding GetWindowsOemEncoding()
+    public Task<ProcessRunResult> RunAsync(ProcessRunRequest request, CancellationToken cancellationToken)
     {
-        return Encoding;
-    }
-}
-
-internal sealed class ThrowingProcessEncodingProvider : IProcessEncodingProvider
-{
-    private readonly Exception _exception;
-
-    public ThrowingProcessEncodingProvider(Exception exception)
-    {
-        _exception = exception;
-    }
-
-    public Encoding GetWindowsOemEncoding()
-    {
-        throw _exception;
+        return _inner.RunAsync(request with { FileName = _executablePath }, cancellationToken);
     }
 }
 
@@ -8619,6 +8716,41 @@ public class AgentCliTests
         }));
         Assert.Equal(AgentCli.ExitFailed, unbound.ExitCode);
         Assert.False(unbound.Root.TryGetProperty("recovery", out _));
+    }
+
+    [Fact]
+    public async Task DriverMarkedArgumentExceptionReturnsExitFailedNotInvalidRequest()
+    {
+        var runner = new DecodingFailureProcessRunner();
+        var facade = new AgentFacade(
+            TestCopilot.CreateDriver(runner),
+            new GrokBuildDriver(runner),
+            new CursorCliDriver(runner),
+            new CodexCliDriver(runner),
+            TestRunLogs.CreateFactory(),
+            NullRunLogViewerLauncher.Instance);
+        var failed = await RunAsync(facade, Request(new
+        {
+            Agent = AgentFacade.CodexAgent,
+            Prompt = "trigger decode error",
+            WorkingDirectory = Path.GetTempPath(),
+        }));
+        Assert.Equal(AgentCli.ExitFailed, failed.ExitCode);
+        Assert.Equal("failed", failed.Status);
+        Assert.Equal("internal_error", failed.FailureKind);
+        Assert.Equal(AgentCli.RunFailureError(UnitDiagnosticLogPath), failed.Root.GetProperty("error").GetString());
+        Assert.Equal("bound", failed.Root.GetProperty("recovery").GetProperty("status").GetString());
+        Assert.Equal("bound-on-decode-error", failed.Root.GetProperty("recovery").GetProperty("sessionId").GetString());
+    }
+
+    private sealed class DecodingFailureProcessRunner : IProcessRunner
+    {
+        public Task<ProcessRunResult> RunAsync(ProcessRunRequest request, CancellationToken cancellationToken)
+        {
+            request.OnProcessStarted?.Invoke(new StubProcessLifetime());
+            request.StdoutLineCallback?.Invoke("{\"type\":\"thread.started\",\"thread_id\":\"bound-on-decode-error\"}");
+            throw new DecoderFallbackException("Unable to translate bytes [9D] at index 13 from specified code page to Unicode.");
+        }
     }
 
     private static ProcessRunResult CopilotSuccess(string sessionId = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")

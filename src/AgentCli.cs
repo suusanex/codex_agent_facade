@@ -164,7 +164,7 @@ public static class AgentCli
                 CliJson.ReadRecovery(ex)));
             return ExitCancelled;
         }
-        catch (ArgumentException ex)
+        catch (ArgumentException ex) when (ex.Data[CliJson.FailureKindKey] is null or "invalid_request")
         {
             CliJson.TraceException(ex);
             WriteResponse(standardOutput, InvalidFromException(ex));

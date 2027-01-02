@@ -139,38 +139,27 @@ public sealed class ProcessRunner : IProcessRunner
     internal static readonly TimeSpan ForcedTerminationBudget = TimeSpan.FromSeconds(10);
 
     private readonly IProcessJobGuard _jobGuard;
-    private readonly IProcessEncodingProvider _encodingProvider;
     private readonly TimeProvider _timeProvider;
     private readonly Action<Process> _killTree;
 
     public ProcessRunner()
-        : this(
-            OperatingSystem.IsWindows() ? new WindowsKillOnCloseJobGuard() : NullProcessJobGuard.Instance,
-            SystemProcessEncodingProvider.Instance)
+        : this(OperatingSystem.IsWindows() ? new WindowsKillOnCloseJobGuard() : NullProcessJobGuard.Instance)
     {
     }
 
     public ProcessRunner(IProcessJobGuard jobGuard)
-        : this(jobGuard, SystemProcessEncodingProvider.Instance)
-    {
-    }
-
-    internal ProcessRunner(IProcessJobGuard jobGuard, IProcessEncodingProvider encodingProvider)
-        : this(jobGuard, encodingProvider, TimeProvider.System, null)
+        : this(jobGuard, TimeProvider.System, null)
     {
     }
 
     internal ProcessRunner(
         IProcessJobGuard jobGuard,
-        IProcessEncodingProvider encodingProvider,
         TimeProvider timeProvider,
         Action<Process>? killTree)
     {
         ArgumentNullException.ThrowIfNull(jobGuard);
-        ArgumentNullException.ThrowIfNull(encodingProvider);
         ArgumentNullException.ThrowIfNull(timeProvider);
         _jobGuard = jobGuard;
-        _encodingProvider = encodingProvider;
         _timeProvider = timeProvider;
         _killTree = killTree ?? KillProcessTree;
     }
@@ -274,13 +263,7 @@ public sealed class ProcessRunner : IProcessRunner
 
         using var ioCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var stdoutTask = ReadTextLinesAsync(process.StandardOutput, stdout, request.StdoutLineCallback, ioCancellation.Token);
-        var stderrTask = ReadLinesAsync(
-            process.StandardError.BaseStream,
-            stderr,
-            request.StderrLineCallback,
-            wrapperKind == ProcessWrapperKind.WindowsCmd,
-            _encodingProvider,
-            ioCancellation.Token);
+        var stderrTask = ReadTextLinesAsync(process.StandardError, stderr, request.StderrLineCallback, ioCancellation.Token);
         var stdinTask = WriteStandardInputAsync(process, request.StandardInputText, ioCancellation.Token);
         var ioTasks = new[] { stdoutTask, stderrTask, stdinTask };
         var exitTask = process.WaitForExitAsync(ioCancellation.Token);
@@ -543,6 +526,7 @@ public sealed class ProcessRunner : IProcessRunner
             RedirectStandardError = true,
             StandardInputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
             StandardOutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
+            StandardErrorEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true),
         };
 
         var isWindowsScript = OperatingSystem.IsWindows()
@@ -630,62 +614,6 @@ public sealed class ProcessRunner : IProcessRunner
         }
     }
 
-    private static async Task ReadLinesAsync(
-        Stream stream,
-        ProcessOutputBuffer sink,
-        Action<string>? onLine,
-        bool windowsCmdWrapper,
-        IProcessEncodingProvider encodingProvider,
-        CancellationToken cancellationToken)
-    {
-        var readBuffer = new byte[4096];
-        var lineBuffer = new List<byte>(256);
-        var pendingCarriageReturn = false;
-        while (true)
-        {
-            var read = await stream.ReadAsync(readBuffer.AsMemory(), cancellationToken).ConfigureAwait(false);
-            if (read == 0)
-            {
-                break;
-            }
-
-            for (var index = 0; index < read; index++)
-            {
-                var value = readBuffer[index];
-                if (pendingCarriageReturn)
-                {
-                    AppendDecodedLine(lineBuffer, sink, onLine, windowsCmdWrapper, encodingProvider);
-                    lineBuffer.Clear();
-                    pendingCarriageReturn = false;
-                    if (value == (byte)'\n')
-                    {
-                        continue;
-                    }
-                }
-
-                if (value == (byte)'\r')
-                {
-                    pendingCarriageReturn = true;
-                }
-                else if (value == (byte)'\n')
-                {
-                    AppendDecodedLine(lineBuffer, sink, onLine, windowsCmdWrapper, encodingProvider);
-                    lineBuffer.Clear();
-                }
-                else
-                {
-                    lineBuffer.Add(value);
-                }
-            }
-
-        }
-
-        if (pendingCarriageReturn || lineBuffer.Count > 0)
-        {
-            AppendDecodedLine(lineBuffer, sink, onLine, windowsCmdWrapper, encodingProvider);
-        }
-    }
-
     private static async Task ReadTextLinesAsync(
         StreamReader reader,
         ProcessOutputBuffer sink,
@@ -703,18 +631,6 @@ public sealed class ProcessRunner : IProcessRunner
             sink.Append(line);
             onLine?.Invoke(line);
         }
-    }
-
-    private static void AppendDecodedLine(
-        List<byte> lineBuffer,
-        ProcessOutputBuffer sink,
-        Action<string>? onLine,
-        bool windowsCmdWrapper,
-        IProcessEncodingProvider encodingProvider)
-    {
-        var line = StderrDecoder.Decode(lineBuffer.ToArray(), windowsCmdWrapper, encodingProvider);
-        sink.Append(line);
-        onLine?.Invoke(line);
     }
 
     private sealed class ProcessLifetime : IProcessLifetime
@@ -896,6 +812,8 @@ internal enum ProcessWrapperKind
 
 /// <summary>
 /// cmd.exe 用の raw command string を組み立て、literal percent は環境変数の置換結果で表現する。
+/// 対象バッチ実行前に <c>chcp.com 65001 &lt;nul &gt;nul &amp;&amp;</c> でコンソールのコードページを
+/// UTF-8 へ切り替え、stdin を消費せず stdout も汚さずに cmd.exe と子プロセスの出力を UTF-8 に揃える。
 /// </summary>
 internal static class WindowsCmd
 {
@@ -913,13 +831,24 @@ internal static class WindowsCmd
         var percentVariable = prefix + "PERCENT";
         environmentVariables[percentVariable] = "%";
 
-        var command = new StringBuilder(QuoteArgument(executable, percentVariable));
+        var command = new StringBuilder();
+        command.Append(QuoteArgument(ResolveChcpExecutable(), percentVariable))
+            .Append(" 65001 <nul >nul && ")
+            .Append(QuoteArgument(executable, percentVariable));
         foreach (var argument in arguments)
         {
             command.Append(' ').Append(QuoteArgument(argument, percentVariable));
         }
 
         return new WindowsCmdLaunch(command.ToString(), environmentVariables);
+    }
+
+    private static string ResolveChcpExecutable()
+    {
+        var systemDirectory = Environment.SystemDirectory;
+        return string.IsNullOrWhiteSpace(systemDirectory)
+            ? "chcp.com"
+            : Path.Combine(systemDirectory, "chcp.com");
     }
 
     private static string QuoteArgument(string value, string percentVariable)
@@ -976,70 +905,6 @@ internal static class WindowsCmd
 internal sealed record WindowsCmdLaunch(
     string Command,
     IReadOnlyDictionary<string, string> EnvironmentVariables);
-
-internal interface IProcessEncodingProvider
-{
-    Encoding GetWindowsOemEncoding();
-}
-
-internal sealed class SystemProcessEncodingProvider : IProcessEncodingProvider
-{
-    public static SystemProcessEncodingProvider Instance { get; } = new();
-
-    private static readonly Lazy<Encoding> WindowsOemEncoding = new(ResolveWindowsOemEncoding);
-
-    public Encoding GetWindowsOemEncoding()
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            throw new PlatformNotSupportedException("Windows OEM encoding is only available on Windows.");
-        }
-
-        return WindowsOemEncoding.Value;
-    }
-
-    private static Encoding ResolveWindowsOemEncoding()
-    {
-        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-        var codePage = GetOEMCP();
-        if (codePage == 0)
-        {
-            throw new InvalidOperationException("Windows OEM code page could not be determined.");
-        }
-
-        return Encoding.GetEncoding(
-            checked((int)codePage),
-            EncoderFallback.ExceptionFallback,
-            DecoderFallback.ExceptionFallback);
-    }
-
-    // .NET の Encoding.Default は UTF-8 であり、WinExe や Task Scheduler では
-    // Console.OutputEncoding に依存できないため、Windows の OEM API で判定する。
-    [DllImport("kernel32.dll")]
-    private static extern uint GetOEMCP();
-}
-
-internal static class StderrDecoder
-{
-    private static readonly Encoding Utf8Strict = new UTF8Encoding(false, true);
-
-    public static string Decode(
-        byte[] bytes,
-        bool windowsCmdWrapper,
-        IProcessEncodingProvider encodingProvider)
-    {
-        ArgumentNullException.ThrowIfNull(bytes);
-        ArgumentNullException.ThrowIfNull(encodingProvider);
-
-        if (windowsCmdWrapper)
-        {
-            // Windows の cmd.exe wrapper は OEM code page、その他の host は UTF-8 とする。
-            return encodingProvider.GetWindowsOemEncoding().GetString(bytes);
-        }
-
-        return Utf8Strict.GetString(bytes);
-    }
-}
 
 public sealed class NullProcessJobGuard : IProcessJobGuard
 {

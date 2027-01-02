@@ -2316,7 +2316,6 @@ public class GrokProcessStopTests
         var pid = 0;
         var runner = new ProcessRunner(
             NullProcessJobGuard.Instance,
-            SystemProcessEncodingProvider.Instance,
             time,
             _ => throw new InvalidOperationException("kill failed"));
         try
